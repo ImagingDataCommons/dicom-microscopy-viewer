@@ -17,7 +17,7 @@ module.exports = {
   ],
   testMatch: ["<rootDir>/src/**/*.test.js"],
   testPathIgnorePatterns: ["<rootDir>/node_modules"],
-  setupFiles: ["jest-canvas-mock"],
+  setupFiles: ["jest-canvas-mock", "<rootDir>/jest.setup.js"],
   moduleNameMapper: {
     "@cornerstonejs/codec-libjpeg-turbo-8bit/decodewasmjs":
       "@cornerstonejs/codec-libjpeg-turbo-8bit/dist/libjpegturbowasm_decode",
