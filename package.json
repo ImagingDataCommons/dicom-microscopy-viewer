@@ -43,6 +43,10 @@
     "./dynamic-import": {
       "types": "./types/index.d.ts",
       "default": "./dist/dynamic-import/dicomMicroscopyViewer.min.js"
+    },
+    "./esm": {
+      "types": "./types/index.d.ts",
+      "default": "./src/dicom-microscopy-viewer.js"
     }
   },
   "devDependencies": {
@@ -61,6 +65,7 @@
     "copy-webpack-plugin": "10.2.0",
     "core-js": "^3.17.2",
     "css-loader": "^6.7.1",
+    "dcmjs": "^1.1.0",
     "husky": "^9.1.7",
     "jest": "^30.4",
     "jest-canvas-mock": "^2.3",
@@ -82,12 +87,14 @@
     "@cornerstonejs/codec-openjph": "^2.4.11",
     "@imagingdatacommons/dicomicc": "^0.2.3",
     "colormap": "^2.3",
-    "dcmjs": "^1.1.0",
     "dicomweb-client": "0.11.3",
     "image-type": "^4.1",
     "mathjs": "^11.2",
     "ol": "^10.7.0",
     "uuid": "^9.0"
+  },
+  "peerDependencies": {
+    "dcmjs": "^1.1.0"
   },
   "scripts": {
     "test": "jest --silent && tsc -p types",

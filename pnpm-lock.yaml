@@ -54,9 +54,6 @@ importers:
       colormap:
         specifier: ^2.3
         version: 2.3.2
-      dcmjs:
-        specifier: ^1.1.0
-        version: 1.1.0
       dicomweb-client:
         specifier: 0.11.3
         version: 0.11.3
@@ -118,6 +115,9 @@ importers:
       css-loader:
         specifier: ^6.7.1
         version: 6.11.0(webpack@5.107.2)
+      dcmjs:
+        specifier: ^1.1.0
+        version: 1.1.0
       husky:
         specifier: ^9.1.7
         version: 9.1.7

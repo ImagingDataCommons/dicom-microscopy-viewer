@@ -166,17 +166,19 @@ function spawnWebWorker() {
   if (webWorkers.length >= config.maxWebWorkers) {
     return
   }
-  let workerUrl
+  let worker
   try {
-    // *******************************
-    // Warning: Magic incancation for Webpack that depends on the line EXACTLY
-    // as written.  Don't assume this will work in the future, it barely works now.
-    workerUrl = new URL('./dataLoader.worker.min.js', import.meta.url)
+    // ESM entry: webpack 5 and Vite build the worker only from this exact form.
+    worker = new Worker(new URL('./dataLoader.worker.js', import.meta.url), {
+      type: 'module',
+    })
   } catch (_e) {
-    // This is the fallback that will usually happen
-    workerUrl = new URL('./dataLoader.worker.min.js', getMicroscopyHref())
+    // UMD builds have no import.meta, so they load the prebuilt worker.
+    worker = new Worker(
+      new URL('./dataLoader.worker.min.js', getMicroscopyHref()),
+      { type: 'module' },
+    )
   }
-  const worker = new Worker(workerUrl, { type: 'module' })
 
   webWorkers.push({
     worker,

@@ -60,7 +60,22 @@ Below is an example of the most basic usage: a web page that displays a collecti
 
 ### Packaging
 
-The library is packaged as two builds: one using dynamic import, and another bundling into a single larger library.
+The library is packaged as two UMD builds and one ES module entry:
+
+| Import | Form | Dependencies |
+| --- | --- | --- |
+| `dicom-microscopy-viewer` | UMD, one file | Bundled, including dcmjs, the codecs and their WASM files |
+| `dicom-microscopy-viewer/dynamic-import` | UMD, dynamic import | Bundled; the WASM files are separate assets |
+| `dicom-microscopy-viewer/esm` | ES modules (`src/`) | Not bundled; your bundler resolves them |
+
+`dcmjs` is a peer dependency. Install it in your application, so that the application and the viewer use one copy of dcmjs.
+
+The ESM entry imports `dcmjs`, `ol`, the `@cornerstonejs/codec-*` packages and `@imagingdatacommons/dicomicc` as packages, so your bundler builds them once for the application. The bundler must:
+
+- Build the web worker from `new Worker(new URL('./dataLoader.worker.js', import.meta.url))`. webpack 5 and rspack do this by default.
+- Load an imported `.wasm` file as a URL: `{ test: /\.wasm$/, type: 'asset/resource' }`.
+- Not parse the dicomicc loader, which has a Node.js branch that requires `node:fs`: `module.noParse: [/dicomicc/]`.
+- Load `ol/ol.css`.
 
 The dynamic import version uses a public path of `/dicom-microscopy-viewer/` so it can be used by adding an alias to the appropriate version and then deploying that version. In a plain web application, this can be loaded as:
 
