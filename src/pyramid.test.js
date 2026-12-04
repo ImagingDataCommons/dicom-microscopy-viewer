@@ -195,6 +195,15 @@ describe('_paletteBandToRgba', () => {
     expect(Array.from(rgba)).toEqual([255, 128, 0, 255])
   })
 
+  it('rounds color ties to even, as a Uint8ClampedArray does', () => {
+    const colormap = [
+      [0, 0, 0],
+      [128.5, 127.5, Number.NaN],
+    ]
+    const rgba = _paletteBandToRgba(new Uint8Array([1]), 1, 1, colormap, 1, 2)
+    expect(Array.from(rgba)).toEqual([128, 128, 0, 255])
+  })
+
   it('masks a LABELMAP to one segment in the same pass', () => {
     const colormap = [
       [0, 0, 0, 0],

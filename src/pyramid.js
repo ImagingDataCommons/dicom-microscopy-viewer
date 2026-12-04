@@ -1817,16 +1817,23 @@ function _paletteBandToRgba(
   const count = width * height
   const rgba = new Uint8ClampedArray(count * 4)
   const maxIndex = colormap.length - 1
-  /** Rounded and clamped like a Uint8ClampedArray, before packing */
-  const toByte = (value) => Math.max(0, Math.min(255, Math.round(value))) || 0
+  /**
+   * Colors pass through a Uint8ClampedArray before packing, so they are
+   * clamped and rounded (ties to even, NaN to 0) exactly as when they were
+   * written straight into the image data
+   */
+  const toBytes = new Uint8ClampedArray(4)
   const colorOf = (stored) => {
     const index = _paletteIndex(stored, windowCenter, windowWidth, maxIndex)
     const color = colormap[index] || [0, 0, 0, 0]
-    const alpha =
+    toBytes[0] = color[0]
+    toBytes[1] = color[1]
+    toBytes[2] = color[2]
+    toBytes[3] =
       color.length > 3
         ? Math.round(Math.max(0, Math.min(1, color[3])) * 255)
         : 255
-    return [toByte(color[0]), toByte(color[1]), toByte(color[2]), alpha]
+    return [toBytes[0], toBytes[1], toBytes[2], toBytes[3]]
   }
   const isLabelmap = labelmapSegmentNumber != null
   /** Pixels as 32-bit words, in the platform's byte order */
