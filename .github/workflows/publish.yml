@@ -6,20 +6,53 @@ on:
     workflows: [dmv/build-and-unit-tests]
     types: [completed]
     branches: [master]
+  # Re-run a failed release; releases the master tip and does not check its tests.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  release:
-    name: Release with semantic-release
+  build:
+    name: Build dist
     if: >-
       github.repository == 'ImagingDataCommons/dicom-microscopy-viewer' &&
       github.ref == 'refs/heads/master' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # No write token and no id-token: build code cannot publish or push.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Build the commit that passed the tests, not a later master.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build
+        run: pnpm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Release with semantic-release
+    # Runs only when build ran and passed, so the gate on build also guards this job.
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -30,14 +63,12 @@ jobs:
       issues: write # comment on released issues
       pull-requests: write # comment on released pull requests
       id-token: write # npm trusted publishing and provenance
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Release the commit that passed the tests, not a later master.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
-          # The build must not read the write token; semantic-release pushes with GITHUB_TOKEN.
+          # semantic-release pushes with GITHUB_TOKEN, not with stored credentials.
           persist-credentials: false
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -47,13 +78,14 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      # Build before semantic-release pushes the tag, and without GITHUB_TOKEN.
-      - name: Build
-        run: pnpm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
       - name: Release
         run: pnpm exec semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HUSKY: '0'
-          # dist/ is built above: skip the prepublishOnly rebuild in npm publish.
+          # Publish the downloaded dist/: skip the prepublishOnly rebuild.
           npm_config_ignore_scripts: 'true'
