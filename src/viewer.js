@@ -391,6 +391,12 @@ const SEGMENT_OVERVIEW_LAYER = 'segmentOverview'
  * layer's tile, so with OpenLayers' default of 16 many shown segments fill the
  * slots with tiles that wait on the same shared LABELMAP frame, and only a few
  * frames are retrieved at a time.
+ *
+ * The limit is the map's, so it holds for every layer, the slide's own
+ * included: up to this many frames of the slide may be requested at once.
+ * Tile loaders do not abort, so after a fast pan or zoom more of those
+ * requests finish for tiles no longer in view. Browsers still allow only six
+ * HTTP/1.1 connections per host; over HTTP/2 the server sees them all.
  */
 const MAX_TILES_LOADING = 64
 
