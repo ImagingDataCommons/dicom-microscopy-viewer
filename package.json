@@ -67,6 +67,7 @@
     "jest-environment-jsdom": "^30.4",
     "jsdoc": "^4.0.2",
     "open-cli": "^7.0.1",
+    "semantic-release": "^25.0.9",
     "terser-webpack-plugin": "^5.2.2",
     "typescript": "~5.9.3",
     "webpack": "^5.94.0",
@@ -107,5 +108,10 @@
     "webpack:watch": "webpack --progress --watch  --config ./config/webpack/webpack-bundle",
     "prepare": "node ./scripts/prepare.mjs",
     "test:types": "tsc -p types"
+  },
+  "release": {
+    "branches": [
+      "master"
+    ]
   }
 }

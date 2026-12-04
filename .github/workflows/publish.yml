@@ -1,21 +1,39 @@
 name: dmv/publish-to-npm
+# Releases only after dmv/build-and-unit-tests passes on a push to master.
+# npm trusted publishing (OIDC) is bound to this file name: keep it.
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: [dmv/build-and-unit-tests]
+    types: [completed]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
-  build:
-    name: Build and publish to npm
+  release:
+    name: Release with semantic-release
+    if: >-
+      github.repository == 'ImagingDataCommons/dicom-microscopy-viewer' &&
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write # push the release tag and create the GitHub release
+      issues: write # comment on released issues
+      pull-requests: write # comment on released pull requests
+      id-token: write # npm trusted publishing and provenance
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Release the commit that passed the tests, not a later master.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Setup Node.js
@@ -25,9 +43,8 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Upgrade npm for OIDC trusted publishing
-        run: npm install -g npm@11
-      - name: Publish to npm
-        run: npm publish --access public --provenance
+      - name: Release
+        run: pnpm exec semantic-release
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HUSKY: '0'
