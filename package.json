@@ -52,6 +52,7 @@
     "@babel/preset-env": "^7.16",
     "@babel/runtime-corejs3": "^7.15.4",
     "@biomejs/biome": "2.4.16",
+    "@semantic-release/git": "^11.0.1",
     "@vivjs/loaders": "0.23.0",
     "babel-jest": "^30.4",
     "babel-loader": "^8.2.3",
@@ -112,6 +113,21 @@
   "release": {
     "branches": [
       "master"
+    ],
+    "plugins": [
+      "@semantic-release/commit-analyzer",
+      "@semantic-release/release-notes-generator",
+      "@semantic-release/npm",
+      [
+        "@semantic-release/git",
+        {
+          "assets": [
+            "package.json"
+          ],
+          "message": "chore(release): bump version to ${nextRelease.version} [skip ci]"
+        }
+      ],
+      "@semantic-release/github"
     ]
   }
 }
