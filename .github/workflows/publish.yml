@@ -37,6 +37,8 @@ jobs:
           # Release the commit that passed the tests, not a later master.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
+          # The build must not read the write token; semantic-release pushes with GITHUB_TOKEN.
+          persist-credentials: false
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Setup Node.js
@@ -45,8 +47,13 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      # Build before semantic-release pushes the tag, and without GITHUB_TOKEN.
+      - name: Build
+        run: pnpm run build
       - name: Release
         run: pnpm exec semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HUSKY: '0'
+          # dist/ is built above: skip the prepublishOnly rebuild in npm publish.
+          npm_config_ignore_scripts: 'true'
