@@ -67,7 +67,7 @@ importers:
         specifier: ^11.2
         version: 11.12.0
       ol:
-        specifier: ^10.7.0
+        specifier: 10.9.0
         version: 10.9.0(patch_hash=2c49b6fe64f8a78b55fc71e326e9fcbfc5ff9ad93b3223540bf8e9ca98fae020)
       uuid:
         specifier: ^9.0
