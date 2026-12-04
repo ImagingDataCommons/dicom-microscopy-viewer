@@ -48,6 +48,8 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 1
+          # "Re-run all jobs" uploads the same name again; replace the old artifact.
+          overwrite: true
 
   release:
     name: Release with semantic-release
