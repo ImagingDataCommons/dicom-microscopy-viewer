@@ -3,6 +3,7 @@ const testCase2 = require('../test/data/HTA9_1_BA_L.json')
 const testCase3 = require('../test/data/C3N-01016-22.json')
 
 const dmv = require('./dicom-microscopy-viewer.js')
+const TileState = require('ol/TileState').default
 
 jest.mock(
   'ol/webgl/Helper',
@@ -1105,24 +1106,30 @@ describe.each(testCases)('test viewer API for segments of "$name"', ({
     })
     const added = map.getLayers().getArray().filter(layer => !before.has(layer))
     const segmentUIDs = Object.keys(expectations.segments)
-    /** The viewer's own segment table, to read each segment's bounding box */
+    if (segmentUIDs.length === 0) return
+    /** The viewer's own segment table, to read each segment's layer extent */
     const table = Object.getOwnPropertySymbols(viewer)
       .map(symbol => viewer[symbol])
       .find(value =>
         value != null &&
         typeof value === 'object' &&
-        segmentUIDs.length > 0 &&
         segmentUIDs.every(uid => value[uid]?.layer != null)
       )
+    expect(table).toBeDefined()
+    let tiledLayers = 0
     segmentUIDs.forEach((uid, index) => {
       const layer = added[index]
       expect(layer).toBe(table[uid].layer)
       if (typeof layer.getLayers === 'function') return
-      const box = table[uid].boundingBox
-      if (box != null) {
-        expect(layer.getExtent()).toEqual(box)
-      }
+      tiledLayers += 1
+      /**
+       * The extent over all levels, not the finest level's bounding box: a
+       * sparse pyramid's coarser levels may cover more than its finest
+       */
+      expect(table[uid].layerExtent).not.toBeNull()
+      expect(layer.getExtent()).toEqual(table[uid].layerExtent)
     })
+    expect(tiledLayers).toBeGreaterThan(0)
   })
 
   it('should make a LABELMAP tile without the segment empty, not an error', () => {
@@ -1131,26 +1138,36 @@ describe.each(testCases)('test viewer API for segments of "$name"', ({
       viewer.addSegments(metadata)
     })
     const segmentUIDs = Object.keys(expectations.segments)
+    if (segmentUIDs.length === 0) return
     const table = Object.getOwnPropertySymbols(viewer)
       .map(symbol => viewer[symbol])
       .find(value =>
         value != null &&
         typeof value === 'object' &&
-        segmentUIDs.length > 0 &&
         segmentUIDs.every(uid => value[uid]?.layer != null)
       )
+    expect(table).toBeDefined()
     const segment = segmentUIDs
       .map(uid => table[uid])
       .find(record => typeof record.onTileLoadError === 'function')
-    if (segment === undefined) return
+    expect(segment).toBeDefined()
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
     const tile = {
       getError: () => new EmptyLabelmapTileError(),
       setState: jest.fn()
     }
     segment.onTileLoadError({ tile })
-    expect(tile.setState).toHaveBeenCalledWith(4)
+    expect(tile.setState).toHaveBeenCalledWith(TileState.EMPTY)
     expect(consoleError).not.toHaveBeenCalled()
+
+    /** Any other error is still reported, and the tile left as it is */
+    const failed = {
+      getError: () => new Error('retrieval failed'),
+      setState: jest.fn()
+    }
+    segment.onTileLoadError({ tile: failed })
+    expect(failed.setState).not.toHaveBeenCalled()
+    expect(consoleError).toHaveBeenCalled()
     consoleError.mockRestore()
   })
 
