@@ -69,7 +69,7 @@ import { CustomError, errorCodes, errorTypes } from './customError'
 import Enums from './enums'
 import publish from './eventPublisher'
 import EVENT from './events'
-import { applyViewerOptions } from './logger.js'
+import { applyViewerOptions, logger } from './logger.js'
 import { _groupFramesPerMapping, ParameterMapping } from './mapping.js'
 import { VLWholeSlideMicroscopyImage } from './metadata.js'
 import Observable from './observable.js'
@@ -139,7 +139,7 @@ function unlistenKeys(keys) {
  */
 function disposeMapLayers(map) {
   if (map == null) return
-  console.info('dispose map layers...')
+  logger.log('dispose map layers...')
   const layers =
     typeof map.getAllLayers === 'function' ? [...map.getAllLayers()] : []
   for (const layer of layers) {
@@ -156,7 +156,7 @@ function disposeMapLayers(map) {
  * Dispose overview map layers to free up memory.
  */
 function disposeOverviewMapLayers(map) {
-  console.info('dispose overview map layers...')
+  logger.log('dispose overview map layers...')
   const overviewMap = map?.getOverviewMap()
   if (overviewMap) {
     const overviewMapLayers = overviewMap.getLayers()
@@ -269,7 +269,7 @@ export function _replaceSourceKeepingTiles(map, item, source, isCleanedUp) {
  * Dispose layer and its dependencies to free up memory.
  */
 export function disposeLayer(layer, disposeSource = false) {
-  console.info('dispose layer:', layer)
+  logger.log('dispose layer:', layer)
   if (layer == null) {
     return
   }
@@ -3698,7 +3698,7 @@ class VolumeImageViewer {
       throw this[_options].errorInterceptor(error)
     }
 
-    console.info(`show optical path ${opticalPathIdentifier}`)
+    logger.log(`show optical path ${opticalPathIdentifier}`)
     this.activateOpticalPath(opticalPathIdentifier)
 
     const container = this[_map].getTargetElement()
@@ -3763,7 +3763,7 @@ class VolumeImageViewer {
       throw this[_options].errorInterceptor(error)
     }
 
-    console.info(`hide optical path ${opticalPathIdentifier}`)
+    logger.log(`hide optical path ${opticalPathIdentifier}`)
     opticalPath.layer.setVisible(false)
     opticalPath.overviewLayer.setVisible(false)
   }
@@ -5356,7 +5356,7 @@ class VolumeImageViewer {
    * Hide annotated regions of interest.
    */
   hideROIs() {
-    console.info('hide ROIs')
+    logger.log('hide ROIs')
     this[_drawingLayer].setVisible(false)
     this[_annotationManager].setVisible(false)
   }
@@ -5365,7 +5365,7 @@ class VolumeImageViewer {
    * Show annotated regions of interest.
    */
   showROIs() {
-    console.info('show ROIs')
+    logger.log('show ROIs')
     this[_drawingLayer].setVisible(true)
     this[_annotationManager].setVisible(true)
   }
@@ -5636,10 +5636,10 @@ class VolumeImageViewer {
         success,
         failure,
       ) {
-        console.info('load bulk annotations layer')
+        logger.log('load bulk annotations layer')
 
         const processBulkAnnotations = (retrievedBulkdata) => {
-          console.info('process bulk annotations', retrievedBulkdata)
+          logger.log('process bulk annotations', retrievedBulkdata)
           areAnnotationsLoaded = true
 
           const [graphicData, graphicIndex, measurements] = retrievedBulkdata
@@ -5708,7 +5708,7 @@ class VolumeImageViewer {
           getCachedBulkAnnotations(annotationGroupUID)
         if (cachedBulkAnnotations) {
           try {
-            console.info('use cached bulk annotations')
+            logger.log('use cached bulk annotations')
             processBulkAnnotations(cachedBulkAnnotations)
           } catch (error) {
             console.error('Failed to process cached bulk annotations', error)
@@ -5764,7 +5764,7 @@ class VolumeImageViewer {
               if (hasFailure) {
                 return
               }
-              console.info('retrieve and cache bulk annotations')
+              logger.log('retrieve and cache bulk annotations')
               cacheBulkAnnotations(annotationGroupUID, retrievedBulkdata)
               processBulkAnnotations(retrievedBulkdata)
             })
@@ -5946,7 +5946,7 @@ class VolumeImageViewer {
        * The annotations will be drawn inside the viewport area for better performance.
        */
       const debouncedUpdate = debounce(() => {
-        console.info('change:center event')
+        logger.log('change:center event')
         const isVisible = annotationGroup.activeLayer().getVisible()
         if (
           isVisible &&
@@ -5954,7 +5954,7 @@ class VolumeImageViewer {
           areAnnotationsLoaded === true &&
           isHighResolution()
         ) {
-          console.info('load high resolution bulk annotations')
+          logger.log('load high resolution bulk annotations')
           bulkAnnotationsLoader.call(
             highResSource,
             highResFeatureFunc,
@@ -6339,7 +6339,7 @@ class VolumeImageViewer {
     }
 
     const annotationGroup = this[_annotationGroups][annotationGroupUID]
-    console.info(`show annotation group ${annotationGroupUID}`, annotationGroup)
+    logger.log(`show annotation group ${annotationGroupUID}`, annotationGroup)
     this.setAnnotationGroupStyle(annotationGroupUID, styleOptions)
     annotationGroup.activeLayer().setVisible(true)
   }
@@ -6361,7 +6361,7 @@ class VolumeImageViewer {
     }
 
     const annotationGroup = this[_annotationGroups][annotationGroupUID]
-    console.info(`hide annotation group ${annotationGroupUID}`, annotationGroup)
+    logger.log(`hide annotation group ${annotationGroupUID}`, annotationGroup)
     annotationGroup.activeLayer().setVisible(false)
   }
 
@@ -7229,7 +7229,7 @@ class VolumeImageViewer {
       )
       return
     }
-    console.info(`show segment ${segmentUID}`)
+    logger.log(`show segment ${segmentUID}`)
 
     const container = this[_map].getTargetElement() || this[_container]
 
@@ -7436,7 +7436,7 @@ class VolumeImageViewer {
     }
 
     const segment = this[_segments][segmentUID]
-    console.info(`hide segment ${segmentUID}`)
+    logger.log(`hide segment ${segmentUID}`)
     segment.layer.setVisible(false)
 
     this._syncStackedDerivedLegendOverlays()
@@ -8357,7 +8357,7 @@ class VolumeImageViewer {
     }
 
     const mapping = this[_mappings][mappingUID]
-    console.info(`show mapping ${mappingUID}`)
+    logger.log(`show mapping ${mappingUID}`)
 
     const container = this[_map].getTargetElement()
     if (container && !mapping.hasLoader) {
@@ -8424,7 +8424,7 @@ class VolumeImageViewer {
     }
 
     const mapping = this[_mappings][mappingUID]
-    console.info(`hide mapping ${mappingUID}`)
+    logger.log(`hide mapping ${mappingUID}`)
     mapping.layer.setVisible(false)
     this._syncStackedDerivedLegendOverlays()
   }
