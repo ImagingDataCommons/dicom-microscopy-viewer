@@ -2934,7 +2934,7 @@ class VolumeImageViewer {
       return
     }
 
-    console.info(
+    logger.log(
       `set style for optical path "${opticalPathIdentifier}"`,
       styleOptions,
     )
@@ -3812,7 +3812,7 @@ class VolumeImageViewer {
    * to the map and its layers and clearing the viewport.
    */
   cleanup() {
-    console.info('cleanup memory')
+    logger.log('cleanup memory')
     this[_isCleanedUp] = true
     /**
      * Detach both maps before disposing sources so an in-flight WebGL frame
@@ -3875,7 +3875,7 @@ class VolumeImageViewer {
       ...Object.values(this[_annotationGroups] || {}),
     ]
 
-    console.info('items requiring disposal:', itemsRequiringDisposal)
+    logger.log('items requiring disposal:', itemsRequiringDisposal.length)
 
     itemsRequiringDisposal.forEach((item) => {
       if (item.layer) {
@@ -5644,11 +5644,11 @@ class VolumeImageViewer {
 
           const [graphicData, graphicIndex, measurements] = retrievedBulkdata
 
-          console.debug('graphic data:', graphicData?.length)
-          console.debug('graphic index:', graphicIndex?.length)
-          console.debug('measurements:', measurements?.length)
+          logger.debug('graphic data:', graphicData?.length)
+          logger.debug('graphic index:', graphicIndex?.length)
+          logger.debug('measurements:', measurements?.length)
 
-          console.info(
+          logger.log(
             'compute statistics for measurement values ' +
               `of annotation group "${annotationGroupUID}"`,
           )
@@ -5690,7 +5690,7 @@ class VolumeImageViewer {
             isHighResolution: isHighResolution(),
           })
 
-          console.info(
+          logger.log(
             `add n=${features.length} annotations ` +
               `for annotation group "${annotationGroupUID}"`,
           )
@@ -5701,7 +5701,7 @@ class VolumeImageViewer {
           this.clear()
           this.addFeatures(features)
           success(features)
-          console.info('number of annotations:', numberOfAnnotations)
+          logger.log('number of annotations:', numberOfAnnotations)
         }
 
         const cachedBulkAnnotations =
@@ -6010,7 +6010,7 @@ class VolumeImageViewer {
       if (graphicType !== 'POINT') {
         trackGroupKey(
           this[_map].on('moveend', () => {
-            console.info('moveend event')
+            logger.log('moveend event')
             const atLeastOneVisible = annotationGroup.layers.some(
               (l) => l.getVisible() === true,
             )
@@ -6289,7 +6289,7 @@ class VolumeImageViewer {
 
     const annotationGroup = this[_annotationGroups][annotationGroupUID]
 
-    console.info(`remove annotation group ${annotationGroupUID}`)
+    logger.log(`remove annotation group ${annotationGroupUID}`)
 
     unlistenKeys(annotationGroup.listenerKeys)
     annotationGroup.listenerKeys = []
@@ -7223,7 +7223,7 @@ class VolumeImageViewer {
 
     const segment = this[_segments][segmentUID]
     if (segment.isAbsent) {
-      console.warn(
+      logger.warn(
         `Cannot show segment "${segmentUID}": segment is absent ` +
           '(no frame data).',
       )
@@ -7269,7 +7269,7 @@ class VolumeImageViewer {
     this._syncStackedDerivedLegendOverlays()
 
     if (!segment.hasLoader) {
-      console.debug(
+      logger.debug(
         `Showing segment "${segmentUID}" - loader not set yet (container may not be available yet)`,
       )
       return
