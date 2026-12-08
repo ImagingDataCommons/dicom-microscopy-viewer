@@ -191,6 +191,52 @@ class AnnotationGroup {
 }
 
 /**
+ * Retrieve the Part 10 instance and get one item of its Annotation Group
+ * Sequence, naturalized by dcmjs.
+ *
+ * With dcmjs 1.x, a sequence with one item is an array-like object (not an
+ * Array) that still supports `[0]`, and a binary element (OF, OD, OL) is a
+ * list of ArrayBuffer, or `null` when the element is empty.
+ *
+ * @returns {Promise<Object|undefined>} Annotation Group Sequence item
+ *
+ * @private
+ */
+async function _fetchAnnotationGroupItemFromP10({
+  metadata,
+  annotationGroupIndex,
+  client,
+}) {
+  const dicomP10 = await client.retrieveInstance({
+    studyInstanceUID: metadata.StudyInstanceUID,
+    seriesInstanceUID: metadata.SeriesInstanceUID,
+    sopInstanceUID: metadata.SOPInstanceUID,
+  })
+  const dicomDict = dcmjs.data.DicomMessage.readFile(dicomP10)
+  const instance = dcmjs.data.DicomMetaDictionary.naturalizeDataset(
+    dicomDict.dict,
+  )
+  return instance.AnnotationGroupSequence?.[annotationGroupIndex]
+}
+
+/**
+ * Get the graphic data of an annotation group from the Part 10 instance, with
+ * the same typed array per VR as `_fetchBulkdata`.
+ *
+ * @private
+ */
+async function _fetchGraphicDataFromP10(options) {
+  const item = await _fetchAnnotationGroupItemFromP10(options)
+  if (item?.PointCoordinatesData) {
+    return new Float32Array(item.PointCoordinatesData[0])
+  }
+  if (item?.DoublePointCoordinatesData) {
+    return new Float64Array(item.DoublePointCoordinatesData[0])
+  }
+  return null
+}
+
+/**
  * Fetch graphic data (point coordinates) of an annotation group.
  *
  * @param {Object} options
@@ -220,34 +266,13 @@ async function _fetchGraphicData({
       console.warn(
         'Could not find "PointCoordinatesData" or "DoublePointCoordinatesData" in bulkdata or metadata, attempting to retrieve from P10.',
       )
-      const dicomP10 = await client.retrieveInstance({
-        studyInstanceUID: metadata.StudyInstanceUID,
-        seriesInstanceUID: metadata.SeriesInstanceUID,
-        sopInstanceUID: metadata.SOPInstanceUID,
+      const graphicData = await _fetchGraphicDataFromP10({
+        metadata,
+        annotationGroupIndex,
+        client,
       })
-      const dicomDict = dcmjs.data.DicomMessage.readFile(dicomP10)
-      const instance = dcmjs.data.DicomMetaDictionary.naturalizeDataset(
-        dicomDict.dict,
-      )
-      console.debug('p10 instance:', instance)
-      const annotationGroupSequence =
-        instance['006A0002'] || instance.AnnotationGroupSequence
-      if (annotationGroupSequence) {
-        const item = annotationGroupSequence[annotationGroupIndex]
-        const pointCoordinatesData =
-          item.PointCoordinatesData || item['00660016']
-        const doublePointCoordinatesData =
-          item.DoublePointCoordinatesData || item['00660016']
-        if (item && pointCoordinatesData) {
-          console.debug('PointCoordinatesData from p10:', pointCoordinatesData)
-          return new Int32Array(pointCoordinatesData[0])
-        } else if (item && doublePointCoordinatesData) {
-          console.debug(
-            'DoublePointCoordinatesData from p10:',
-            doublePointCoordinatesData,
-          )
-          return new Float32Array(doublePointCoordinatesData[0])
-        }
+      if (graphicData) {
+        return graphicData
       }
       throw new Error(`Could not find bulkdata of annotation group "${uid}".`)
     } else {
@@ -278,37 +303,13 @@ async function _fetchGraphicData({
         console.warn(
           'Could not find "PointCoordinatesData" or "DoublePointCoordinatesData" in bulkdata or metadata, attempting to retrieve from P10.',
         )
-        const dicomP10 = await client.retrieveInstance({
-          studyInstanceUID: metadata.StudyInstanceUID,
-          seriesInstanceUID: metadata.SeriesInstanceUID,
-          sopInstanceUID: metadata.SOPInstanceUID,
+        const graphicData = await _fetchGraphicDataFromP10({
+          metadata,
+          annotationGroupIndex,
+          client,
         })
-        const dicomDict = dcmjs.data.DicomMessage.readFile(dicomP10)
-        const instance = dcmjs.data.DicomMetaDictionary.naturalizeDataset(
-          dicomDict.dict,
-        )
-        console.debug('p10 instance:', instance)
-        const annotationGroupSequence =
-          instance['006A0002'] || instance.AnnotationGroupSequence
-        if (annotationGroupSequence) {
-          const item = annotationGroupSequence[annotationGroupIndex]
-          const pointCoordinatesData =
-            item.PointCoordinatesData || item['00660016']
-          const doublePointCoordinatesData =
-            item.DoublePointCoordinatesData || item['00660016']
-          if (item && pointCoordinatesData) {
-            console.debug(
-              'PointCoordinatesData from p10:',
-              pointCoordinatesData,
-            )
-            return new Int32Array(pointCoordinatesData[0])
-          } else if (item && doublePointCoordinatesData) {
-            console.debug(
-              'DoublePointCoordinatesData from p10:',
-              doublePointCoordinatesData,
-            )
-            return new Float32Array(doublePointCoordinatesData[0])
-          }
+        if (graphicData) {
+          return graphicData
         }
         throw new Error(
           'Could not find "PointCoordinatesData" or ' +
@@ -363,29 +364,13 @@ async function _fetchGraphicIndex({
           console.warn(
             'Could not find "LongPrimitivePointIndexList" in bulkdata or metadata, attempting to retrieve from P10.',
           )
-          const dicomP10 = await client.retrieveInstance({
-            studyInstanceUID: metadata.StudyInstanceUID,
-            seriesInstanceUID: metadata.SeriesInstanceUID,
-            sopInstanceUID: metadata.SOPInstanceUID,
+          const item = await _fetchAnnotationGroupItemFromP10({
+            metadata,
+            annotationGroupIndex,
+            client,
           })
-          const dicomDict = dcmjs.data.DicomMessage.readFile(dicomP10)
-          const instance = dcmjs.data.DicomMetaDictionary.naturalizeDataset(
-            dicomDict.dict,
-          )
-          console.debug('p10 instance:', instance)
-          const annotationGroupSequence =
-            instance['006A0002'] || instance.AnnotationGroupSequence
-          if (annotationGroupSequence) {
-            const item = annotationGroupSequence[annotationGroupIndex]
-            const longPrimitivePointIndexList =
-              item.LongPrimitivePointIndexList || item['00660040']
-            if (item && longPrimitivePointIndexList) {
-              console.debug(
-                'LongPrimitivePointIndexList from p10',
-                longPrimitivePointIndexList,
-              )
-              return new Int32Array(longPrimitivePointIndexList[0])
-            }
+          if (item?.LongPrimitivePointIndexList) {
+            return new Int32Array(item.LongPrimitivePointIndexList[0])
           }
           throw new Error(
             'Could not find "LongPrimitivePointIndexList" ' +

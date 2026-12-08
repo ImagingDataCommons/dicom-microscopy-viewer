@@ -37,6 +37,7 @@ import Fill from 'ol/style/Fill'
 import Icon from 'ol/style/Icon'
 import Stroke from 'ol/style/Stroke'
 import Style from 'ol/style/Style'
+import TileState from 'ol/TileState'
 import TileGrid from 'ol/tilegrid/TileGrid'
 import View from 'ol/View'
 import { AnnotationGroup } from './annotation.js'
@@ -54,7 +55,7 @@ import { CustomError, errorCodes, errorTypes } from './customError'
 import Enums from './enums'
 import publish from './eventPublisher'
 import EVENT from './events'
-import { applyViewerOptions } from './logger.js'
+import { applyViewerOptions, logger } from './logger.js'
 import { _groupFramesPerMapping, ParameterMapping } from './mapping.js'
 import { VLWholeSlideMicroscopyImage } from './metadata.js'
 import Observable from './observable.js'
@@ -71,6 +72,7 @@ import {
   _fitImagePyramid,
   _getIccProfiles,
   _groupVolumeImages,
+  _isEmptyLabelmapTile,
   _isSparseTileMissing,
   _overviewStampExtent,
   _perFrameRasterMaxResolution,
@@ -124,7 +126,7 @@ function unlistenKeys(keys) {
  */
 function disposeMapLayers(map) {
   if (map == null) return
-  console.info('dispose map layers...')
+  logger.log('dispose map layers...')
   const layers =
     typeof map.getAllLayers === 'function' ? [...map.getAllLayers()] : []
   for (const layer of layers) {
@@ -141,7 +143,7 @@ function disposeMapLayers(map) {
  * Dispose overview map layers to free up memory.
  */
 function disposeOverviewMapLayers(map) {
-  console.info('dispose overview map layers...')
+  logger.log('dispose overview map layers...')
   const overviewMap = map?.getOverviewMap()
   if (overviewMap) {
     const overviewMapLayers = overviewMap.getLayers()
@@ -254,7 +256,7 @@ export function _replaceSourceKeepingTiles(map, item, source, isCleanedUp) {
  * Dispose layer and its dependencies to free up memory.
  */
 export function disposeLayer(layer, disposeSource = false) {
-  console.info('dispose layer:', layer)
+  logger.log('dispose layer:', layer)
   if (layer == null) {
     return
   }
@@ -368,6 +370,20 @@ function _perFrameOverviewColor(segment) {
  * annotations, so feature hit detection must skip them.
  */
 const SEGMENT_OVERVIEW_LAYER = 'segmentOverview'
+
+/**
+ * Tiles the slide viewer's map may load at once. OpenLayers counts each
+ * layer's tile, so with OpenLayers' default of 16 many shown segments fill the
+ * slots with tiles that wait on the same shared LABELMAP frame, and only a few
+ * frames are retrieved at a time.
+ *
+ * The limit is the map's, so it holds for every layer, the slide's own
+ * included: up to this many frames of the slide may be requested at once.
+ * Tile loaders do not abort, so after a fast pan or zoom more of those
+ * requests finish for tiles no longer in view. Browsers still allow only six
+ * HTTP/1.1 connections per host; over HTTP/2 the server sees them all.
+ */
+const MAX_TILES_LOADING = 64
 
 /**
  * Whether a layer holds annotation features for click / hover handling.
@@ -2187,6 +2203,7 @@ class VolumeImageViewer {
       layers,
       view,
       controls: [],
+      maxTilesLoading: MAX_TILES_LOADING,
       keyboardEventTarget: document,
       interactions: defaultInteractions({
         altShiftDragRotate: true,
@@ -2959,7 +2976,7 @@ class VolumeImageViewer {
       return
     }
 
-    console.info(
+    logger.log(
       `set style for optical path "${opticalPathIdentifier}"`,
       styleOptions,
     )
@@ -3723,7 +3740,7 @@ class VolumeImageViewer {
       throw this[_options].errorInterceptor(error)
     }
 
-    console.info(`show optical path ${opticalPathIdentifier}`)
+    logger.log(`show optical path ${opticalPathIdentifier}`)
     this.activateOpticalPath(opticalPathIdentifier)
 
     const container = this[_map].getTargetElement()
@@ -3788,7 +3805,7 @@ class VolumeImageViewer {
       throw this[_options].errorInterceptor(error)
     }
 
-    console.info(`hide optical path ${opticalPathIdentifier}`)
+    logger.log(`hide optical path ${opticalPathIdentifier}`)
     opticalPath.layer.setVisible(false)
     opticalPath.overviewLayer.setVisible(false)
   }
@@ -3837,7 +3854,7 @@ class VolumeImageViewer {
    * to the map and its layers and clearing the viewport.
    */
   cleanup() {
-    console.info('cleanup memory')
+    logger.log('cleanup memory')
     this[_isCleanedUp] = true
     /**
      * Detach both maps before disposing sources so an in-flight WebGL frame
@@ -3906,7 +3923,7 @@ class VolumeImageViewer {
       ...Object.values(this[_annotationGroups] || {}),
     ]
 
-    console.info('items requiring disposal:', itemsRequiringDisposal)
+    logger.log('items requiring disposal:', itemsRequiringDisposal.length)
 
     itemsRequiringDisposal.forEach((item) => {
       if (item.layer) {
@@ -5471,7 +5488,7 @@ class VolumeImageViewer {
    * Hide annotated regions of interest.
    */
   hideROIs() {
-    console.info('hide ROIs')
+    logger.log('hide ROIs')
     this[_drawingLayer].setVisible(false)
     this[_annotationManager].setVisible(false)
   }
@@ -5480,7 +5497,7 @@ class VolumeImageViewer {
    * Show annotated regions of interest.
    */
   showROIs() {
-    console.info('show ROIs')
+    logger.log('show ROIs')
     this[_drawingLayer].setVisible(true)
     this[_annotationManager].setVisible(true)
   }
@@ -5679,7 +5696,7 @@ class VolumeImageViewer {
       )
       throw this[_options].errorInterceptor(error)
     }
-    console.info(`remove annotation group ${annotationGroupUID}`)
+    logger.log(`remove annotation group ${annotationGroupUID}`)
     this._getBulkAnnotationManager().removeAnnotationGroup(annotationGroupUID)
     delete this[_annotationGroups][annotationGroupUID]
   }
@@ -5716,7 +5733,7 @@ class VolumeImageViewer {
       )
       throw this[_options].errorInterceptor(error)
     }
-    console.info(`show annotation group ${annotationGroupUID}`)
+    logger.log(`show annotation group ${annotationGroupUID}`)
     this._getBulkAnnotationManager().showAnnotationGroup(
       annotationGroupUID,
       styleOptions,
@@ -5747,7 +5764,7 @@ class VolumeImageViewer {
       )
       throw this[_options].errorInterceptor(error)
     }
-    console.info(`hide annotation group ${annotationGroupUID}`)
+    logger.log(`hide annotation group ${annotationGroupUID}`)
     this._getBulkAnnotationManager().hideAnnotationGroup(annotationGroupUID)
   }
 
@@ -6126,7 +6143,16 @@ class VolumeImageViewer {
       coordinateScaleFactor,
       fittedOriginOffset,
     )
+    /** Where each segment has frames on any level, to limit its layer */
+    const segmentLayerExtents = _computeSegmentBoundingBoxes(
+      pyramid,
+      coordinateScaleFactor,
+      fittedOriginOffset,
+      { allLevels: true },
+    )
     const perFrameDataCache = new Map()
+    /** Tiles of this LABELMAP instance, retrieved once for all its segments */
+    const labelmapTileCache = isLabelmap ? new Map() : undefined
 
     refSegmentation.SegmentSequence.forEach((item, _index) => {
       const segmentNumber = Number(item.SegmentNumber)
@@ -6278,10 +6304,12 @@ class VolumeImageViewer {
            * number are preserved.
            */
           labelmapSegmentNumber: isLabelmap ? segmentNumber : undefined,
+          labelmapTileCache,
         },
         hasLoader: false,
         segmentationType: refSegmentation.SegmentationType,
         boundingBox,
+        layerExtent: segmentLayerExtents.get(String(segmentNumber)) ?? null,
         isAbsent,
       }
 
@@ -6409,6 +6437,14 @@ class VolumeImageViewer {
         })
       } else {
         segment.onTileLoadError = (event) => {
+          /**
+           * A LABELMAP tile without this segment's pixels: an empty tile,
+           * which OpenLayers neither draws nor stands in for
+           */
+          if (_isEmptyLabelmapTile(event.tile?.getError?.())) {
+            event.tile.setState(TileState.EMPTY)
+            return
+          }
           console.error(
             `error loading tile of segment "${segmentUID}"`,
             event.tile?.error_?.message || event,
@@ -6431,7 +6467,13 @@ class VolumeImageViewer {
 
         segment.layer = new TileLayer({
           source,
-          extent: this[_pyramid].extent,
+          /**
+           * Only where the segment has frames on any level: a segment of one
+           * region need not walk the slide's whole tile grid on every
+           * render, and is skipped entirely when its region is out of view.
+           * With many segments shown that walk dominated each frame.
+           */
+          extent: segment.layerExtent ?? this[_pyramid].extent,
           visible: false,
           /** Start at the style's opacity, as getSegmentStyle reports it */
           opacity: segment.style.opacity,
@@ -6513,13 +6555,13 @@ class VolumeImageViewer {
 
     const segment = this[_segments][segmentUID]
     if (segment.isAbsent) {
-      console.warn(
+      logger.warn(
         `Cannot show segment "${segmentUID}": segment is absent ` +
           '(no frame data).',
       )
       return
     }
-    console.info(`show segment ${segmentUID}`)
+    logger.log(`show segment ${segmentUID}`)
 
     const container = this[_map].getTargetElement() || this[_container]
 
@@ -6559,7 +6601,7 @@ class VolumeImageViewer {
     this._syncStackedDerivedLegendOverlays()
 
     if (!segment.hasLoader) {
-      console.debug(
+      logger.debug(
         `Showing segment "${segmentUID}" - loader not set yet (container may not be available yet)`,
       )
       return
@@ -6726,7 +6768,7 @@ class VolumeImageViewer {
     }
 
     const segment = this[_segments][segmentUID]
-    console.info(`hide segment ${segmentUID}`)
+    logger.log(`hide segment ${segmentUID}`)
     segment.layer.setVisible(false)
 
     this._syncStackedDerivedLegendOverlays()
@@ -7647,7 +7689,7 @@ class VolumeImageViewer {
     }
 
     const mapping = this[_mappings][mappingUID]
-    console.info(`show mapping ${mappingUID}`)
+    logger.log(`show mapping ${mappingUID}`)
 
     const container = this[_map].getTargetElement()
     if (container && !mapping.hasLoader) {
@@ -7714,7 +7756,7 @@ class VolumeImageViewer {
     }
 
     const mapping = this[_mappings][mappingUID]
-    console.info(`hide mapping ${mappingUID}`)
+    logger.log(`hide mapping ${mappingUID}`)
     mapping.layer.setVisible(false)
     this._syncStackedDerivedLegendOverlays()
   }
