@@ -13,6 +13,8 @@
  * decode loop.
  */
 
+import { logger } from '../../logger.js'
+
 /**
  * @typedef {readonly [number, number, number, number, number, number]} LinearCoeffs
  * Flattened 2x3 affine matrix `[m00, m01, m02, m10, m11, m12]` such that
@@ -278,7 +280,7 @@ export function affineForReferencedPyramidLevel({
 
   if (referencedLevelMetadata?.ImageOrientationSlide == null) {
     if (referencedSOPInstanceUID != null) {
-      console.warn(
+      logger.warn(
         `Bulk annotation group references pyramid level "${referencedSOPInstanceUID}", ` +
           'which was not found in the pyramid. Assuming base-level pixel coordinates.',
       )
@@ -289,7 +291,7 @@ export function affineForReferencedPyramidLevel({
         ? pyramid[pyramid.length - 1]
         : undefined
     if (referencedLevelMetadata?.ImageOrientationSlide == null) {
-      console.warn(
+      logger.warn(
         'Could not resolve any pyramid level for 2D bulk annotation coordinates; ' +
           'falling back to the raw slide-to-pixel inverse (coordinates may be wrong).',
       )

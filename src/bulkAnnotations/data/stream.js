@@ -30,13 +30,14 @@
  * monolithic `dmv.annotation.fetchGraphicData` path with no behavioural change.
  */
 
+import { logger } from '../../logger.js'
 import {
   assertBulkStreamElementCount,
   createBulkPrefixEmitter,
 } from './prefixEmitter.js'
 
 function debugLog(message, details) {
-  console.debug(`[bulkAnnotations] ${message}`, details)
+  logger.debug(`[bulkAnnotations] ${message}`, details)
 }
 
 /** @typedef {'int32' | 'float32'} StreamableBulkKind */
@@ -468,7 +469,7 @@ export async function streamBulkGraphicData(options) {
         status: Number.isFinite(status) ? status : undefined,
         err: e instanceof Error ? e.message : String(e),
       })
-      console.warn(
+      logger.warn(
         status === 206
           ? '[bulkAnnotations] dicomweb-client rejected HTTP 206 Partial Content; falling back to full GET (paint after download).'
           : '[bulkAnnotations] Range progressive retrieve failed; falling back to full GET (paint after download).',
@@ -628,7 +629,7 @@ async function streamBulkGraphicDataViaClientRanges(options) {
       firstBytes: firstChunk.byteLength,
       rangeChunkBytes,
     })
-    console.warn(
+    logger.warn(
       '[bulkAnnotations] server ignored HTTP Range (got full body in one response). Mid-transfer paint needs proxy Range support; painting all annotations once from the buffered payload instead of re-downloading.',
       { firstBytes: firstChunk.byteLength, rangeChunkBytes },
     )
@@ -745,7 +746,7 @@ async function streamBulkGraphicDataViaClientRanges(options) {
      * Complete from that full body instead.
      */
     if (chunk.byteLength > requestedBytes) {
-      console.warn(
+      logger.warn(
         '[bulkAnnotations] server ignored HTTP Range mid-stream (response exceeds requested slice); completing from the returned full body instead of appending.',
         { chunkBytes: chunk.byteLength, requestedBytes, start, end },
       )
@@ -1005,7 +1006,7 @@ async function tryStreamBulkGraphicDataViaRanges(options) {
         )
       }
       fullBodyRestarts += 1
-      console.warn(
+      logger.warn(
         '[bulkAnnotations] server ignored Range mid-stream (HTTP 200); restarting buffer with the full response body.',
         { start, end },
       )
@@ -1264,7 +1265,7 @@ async function consumeBulkBodyStream(options) {
   })
   if (likelyBufferedByProxy) {
     /** Loud breadcrumb: this is the “points appear only after download” case. */
-    console.warn(
+    logger.warn(
       '[bulkAnnotations] response looks buffered by origin/proxy (few huge reads after long wait). Prefer Range path; check Network for 206 Partial Content.',
       { route, readCallCount, firstByteMs, totalBytes },
     )

@@ -16,6 +16,7 @@ import {
 } from '../annotation.js'
 import publish from '../eventPublisher.js'
 import EVENTS from '../events.js'
+import { logger } from '../logger.js'
 import {
   annotationsInExtent,
   countPathVertices,
@@ -384,7 +385,7 @@ export class BulkAnnotationManager {
     sequence.forEach((item, sequenceIndex) => {
       const annotationGroupUID = item.AnnotationGroupUID
       if (this._groups.has(annotationGroupUID)) {
-        console.info('annotation group already added', annotationGroupUID)
+        logger.info('annotation group already added', annotationGroupUID)
         return
       }
 
@@ -614,7 +615,7 @@ export class BulkAnnotationManager {
 
   setAnnotationOptions(options = {}) {
     if ('clusteringPixelSizeThreshold' in options) {
-      console.warn(
+      logger.warn(
         '[bulkAnnotations] clusteringPixelSizeThreshold is deprecated; ' +
           'use annotationOptions.lodLevelsFromFinest for LOD control.',
       )
@@ -646,7 +647,7 @@ export class BulkAnnotationManager {
         }
       })
       .catch((error) => {
-        console.error('[bulkAnnotations] overlay initialization failed', error)
+        logger.error('[bulkAnnotations] overlay initialization failed', error)
       })
   }
 
@@ -705,7 +706,7 @@ export class BulkAnnotationManager {
   zoomToAnnotationGroup(uid) {
     const g = this._groups.get(uid)
     if (g == null || !g.hydrated || g.decoded == null) {
-      console.warn(`Could not find a ROI with UID "${uid}" to zoom to.`)
+      logger.warn(`Could not find a ROI with UID "${uid}" to zoom to.`)
       return false
     }
     const map = this._getMap()
@@ -861,7 +862,7 @@ export class BulkAnnotationManager {
         if (error?.name === 'AbortError') {
           return
         }
-        console.error('[bulkAnnotations] hydrate failed', uid, error)
+        logger.error('[bulkAnnotations] hydrate failed', uid, error)
         const container = this._getContainer()
         if (container) {
           publish(container, EVENTS.LOADING_ERROR, {
@@ -936,7 +937,7 @@ export class BulkAnnotationManager {
           coordinateDimensionality,
         )
         if (!validation.ok) {
-          console.warn(
+          logger.warn(
             '[bulkAnnotations] graphicIndex validation warnings',
             validation.errors,
           )
@@ -1069,7 +1070,7 @@ export class BulkAnnotationManager {
         return g.measurements
       })
       .catch((error) => {
-        console.warn('[bulkAnnotations] measurement fetch failed', error)
+        logger.warn('[bulkAnnotations] measurement fetch failed', error)
         g.measurementsPromise = null
         return null
       })
@@ -1403,7 +1404,7 @@ export class BulkAnnotationManager {
       return
     }
     this._rebuildLayersForGroupAsync(g).catch((error) => {
-      console.error('[bulkAnnotations] layer rebuild failed', error)
+      logger.error('[bulkAnnotations] layer rebuild failed', error)
     })
   }
 
@@ -1780,7 +1781,7 @@ export class BulkAnnotationManager {
       createPolygonLayer,
       baseLayers,
     }).catch((error) => {
-      console.error('[bulkAnnotations] progressive fill build failed', error)
+      logger.error('[bulkAnnotations] progressive fill build failed', error)
     })
   }
 
@@ -1826,7 +1827,7 @@ export class BulkAnnotationManager {
       createPolygonLayer,
       baseLayers,
     }).catch((error) => {
-      console.error('[bulkAnnotations] progressive fill build failed', error)
+      logger.error('[bulkAnnotations] progressive fill build failed', error)
     })
   }
 
