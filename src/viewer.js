@@ -141,7 +141,7 @@ function unlistenKeys(keys) {
  */
 function disposeMapLayers(map) {
   if (map == null) return
-  logger.log('dispose map layers...')
+  logger.info('dispose map layers...')
   const layers =
     typeof map.getAllLayers === 'function' ? [...map.getAllLayers()] : []
   for (const layer of layers) {
@@ -158,7 +158,7 @@ function disposeMapLayers(map) {
  * Dispose overview map layers to free up memory.
  */
 function disposeOverviewMapLayers(map) {
-  logger.log('dispose overview map layers...')
+  logger.info('dispose overview map layers...')
   const overviewMap = map?.getOverviewMap()
   if (overviewMap) {
     const overviewMapLayers = overviewMap.getLayers()
@@ -271,7 +271,7 @@ export function _replaceSourceKeepingTiles(map, item, source, isCleanedUp) {
  * Dispose layer and its dependencies to free up memory.
  */
 export function disposeLayer(layer, disposeSource = false) {
-  logger.log('dispose layer:', layer)
+  logger.info('dispose layer:', layer)
   if (layer == null) {
     return
   }
@@ -1767,7 +1767,7 @@ class VolumeImageViewer {
       for (const opticalPathIdentifier in monochromeImageInformation) {
         const info = monochromeImageInformation[opticalPathIdentifier]
         const pyramid = _computeImagePyramid({ metadata: info.metadata })
-        console.info(`channel "${opticalPathIdentifier}"`, pyramid)
+        logger.info(`channel "${opticalPathIdentifier}"`, pyramid)
         const bitsAllocated = info.metadata[0].BitsAllocated
         const minStoredValue = 0
         const maxStoredValue = 2 ** bitsAllocated - 1
@@ -1855,7 +1855,7 @@ class VolumeImageViewer {
           bandCount: 1,
         })
         source.on('tileloaderror', (event) => {
-          console.error(
+          logger.error(
             `error loading tile of optical path "${opticalPathIdentifier}"`,
             event.tile?.error_?.message || event,
           )
@@ -1906,7 +1906,7 @@ class VolumeImageViewer {
           gl.blendFunc(gl.SRC_COLOR, gl.ONE)
         })
         opticalPath.layer.on('error', (event) => {
-          console.error(
+          logger.error(
             `error rendering optical path "${opticalPathIdentifier}"`,
             event,
           )
@@ -1975,7 +1975,7 @@ class VolumeImageViewer {
         bandCount: 3,
       })
       opticalPath.onTileLoadError = (event) => {
-        console.error(
+        logger.error(
           `error loading tile of optical path "${opticalPathIdentifier}"`,
           event.tile?.error_?.message || event,
         )
@@ -2004,7 +2004,7 @@ class VolumeImageViewer {
           _setCanvasFilter(gl.canvas, this[_imageFilter])
         })
         layer.on('error', (event) => {
-          console.error(
+          logger.error(
             `error rendering optical path "${opticalPathIdentifier}"`,
             event,
           )
@@ -2305,7 +2305,7 @@ class VolumeImageViewer {
     }
 
     for (const name in this[_controls]) {
-      console.info(`add control "${name}"`)
+      logger.info(`add control "${name}"`)
       this[_map].addControl(this[_controls][name])
     }
 
@@ -2951,7 +2951,7 @@ class VolumeImageViewer {
       return
     }
 
-    logger.log(
+    logger.info(
       `set style for optical path "${opticalPathIdentifier}"`,
       styleOptions,
     )
@@ -3274,7 +3274,7 @@ class VolumeImageViewer {
    * go to the error interceptor. Read the outcome with isICCProfilesEnabled()
    */
   toggleICCProfiles() {
-    console.debug('toggle ICC profiles:', this[_isICCProfilesEnabled])
+    logger.debug('toggle ICC profiles:', this[_isICCProfilesEnabled])
     const enabled = !this[_isICCProfilesEnabled]
     return this.configureDataLoaders(enabled)
       .then(() => {
@@ -3285,7 +3285,7 @@ class VolumeImageViewer {
         this[_isICCProfilesEnabled] = enabled
       })
       .catch((error) => {
-        console.error('Failed to toggle ICC profiles:', error)
+        logger.error('Failed to toggle ICC profiles:', error)
         const customError = new CustomError(
           errorTypes.VISUALIZATION,
           'Failed to toggle ICC profiles',
@@ -3335,7 +3335,7 @@ class VolumeImageViewer {
             metadata,
             client,
             onError: (error) => {
-              console.error('Failed to fetch ICC profiles:', error)
+              logger.error('Failed to fetch ICC profiles:', error)
               const customError = new CustomError(
                 errorTypes.VISUALIZATION,
                 'Failed to fetch ICC profiles',
@@ -3532,7 +3532,7 @@ class VolumeImageViewer {
    * @returns {void}
    */
   setPaletteDisplayGammaCorrectionEnabled(enabled) {
-    console.info('setPaletteDisplayGammaCorrectionEnabled', enabled)
+    logger.info('setPaletteDisplayGammaCorrectionEnabled', enabled)
     if (enabled === this[_paletteDisplayGammaCorrectionEnabled]) {
       return
     }
@@ -3556,7 +3556,7 @@ class VolumeImageViewer {
    * @returns {void}
    */
   toggleSegmentationInterpolation() {
-    console.debug(
+    logger.debug(
       'toggle segmentation interpolation:',
       this[_segmentationInterpolate],
     )
@@ -3595,7 +3595,7 @@ class VolumeImageViewer {
         } else {
           const pyramid = segment.loaderParams?.pyramid
           if (pyramid == null) {
-            console.warn(
+            logger.warn(
               `skip interpolation toggle for segment "${uid}": no pyramid`,
             )
             return
@@ -3640,7 +3640,7 @@ class VolumeImageViewer {
         }
         segment.layer.changed()
       } catch (error) {
-        console.error(
+        logger.error(
           `failed to toggle interpolation for segment "${uid}":`,
           error,
         )
@@ -3655,7 +3655,7 @@ class VolumeImageViewer {
    * @returns {void}
    */
   toggleParametricMapInterpolation() {
-    console.debug(
+    logger.debug(
       'toggle parametric map interpolation:',
       this[_parametricMapInterpolate],
     )
@@ -3715,7 +3715,7 @@ class VolumeImageViewer {
       throw this[_options].errorInterceptor(error)
     }
 
-    logger.log(`show optical path ${opticalPathIdentifier}`)
+    logger.info(`show optical path ${opticalPathIdentifier}`)
     this.activateOpticalPath(opticalPathIdentifier)
 
     const container = this[_map].getTargetElement()
@@ -3729,7 +3729,7 @@ class VolumeImageViewer {
         metadata,
         client,
         onError: (error) => {
-          console.error('Failed to fetch ICC profiles:', error)
+          logger.error('Failed to fetch ICC profiles:', error)
           const customError = new CustomError(
             errorTypes.VISUALIZATION,
             'Failed to fetch ICC profiles',
@@ -3780,7 +3780,7 @@ class VolumeImageViewer {
       throw this[_options].errorInterceptor(error)
     }
 
-    logger.log(`hide optical path ${opticalPathIdentifier}`)
+    logger.info(`hide optical path ${opticalPathIdentifier}`)
     opticalPath.layer.setVisible(false)
     opticalPath.overviewLayer.setVisible(false)
   }
@@ -3829,7 +3829,7 @@ class VolumeImageViewer {
    * to the map and its layers and clearing the viewport.
    */
   cleanup() {
-    logger.log('cleanup memory')
+    logger.info('cleanup memory')
     this[_isCleanedUp] = true
     /**
      * Detach both maps before disposing sources so an in-flight WebGL frame
@@ -3892,7 +3892,7 @@ class VolumeImageViewer {
       ...Object.values(this[_annotationGroups] || {}),
     ]
 
-    logger.log('items requiring disposal:', itemsRequiringDisposal.length)
+    logger.info('items requiring disposal:', itemsRequiringDisposal.length)
 
     itemsRequiringDisposal.forEach((item) => {
       if (item.layer) {
@@ -3964,7 +3964,7 @@ class VolumeImageViewer {
     Object.assign(window, hooks)
 
     if (container == null) {
-      console.error('container must be provided for rendering images')
+      logger.error('container must be provided for rendering images')
       const error = new CustomError(
         errorTypes.VISUALIZATION,
         'container must be provided for rendering images',
@@ -4135,7 +4135,7 @@ class VolumeImageViewer {
               metadata,
               client,
               onError: (error) => {
-                console.error('Failed to fetch ICC profiles:', error)
+                logger.error('Failed to fetch ICC profiles:', error)
                 const customError = new CustomError(
                   errorTypes.VISUALIZATION,
                   'Failed to fetch ICC profiles',
@@ -4190,7 +4190,7 @@ class VolumeImageViewer {
         }
         item.hasUncorrectedTiles = false
       } catch (error) {
-        console.error('Failed to configure tile loader during render:', error)
+        logger.error('Failed to configure tile loader during render:', error)
         const customError = new CustomError(
           errorTypes.VISUALIZATION,
           'Failed to configure tile loader during render',
@@ -4417,7 +4417,7 @@ class VolumeImageViewer {
    */
   activateDrawInteraction(options) {
     this.deactivateDrawInteraction()
-    console.info('activate "draw" interaction')
+    logger.info('activate "draw" interaction')
 
     const geometryOptionsMapping = {
       point: {
@@ -4458,7 +4458,7 @@ class VolumeImageViewer {
     }
 
     if (!('geometryType' in options)) {
-      console.error('geometry type must be specified for drawing interaction')
+      logger.error('geometry type must be specified for drawing interaction')
       const error = new CustomError(
         errorTypes.VISUALIZATION,
         'geometry type must be specified for drawing interaction',
@@ -4467,7 +4467,7 @@ class VolumeImageViewer {
     }
 
     if (!(options.geometryType in geometryOptionsMapping)) {
-      console.error(`unsupported geometry type "${options.geometryType}"`)
+      logger.error(`unsupported geometry type "${options.geometryType}"`)
       const error = new CustomError(
         errorTypes.VISUALIZATION,
         `unsupported geometry type "${options.geometryType}"`,
@@ -4560,7 +4560,7 @@ class VolumeImageViewer {
    * Deactivate draw interaction.
    */
   deactivateDrawInteraction() {
-    console.info('deactivate "draw" interaction')
+    logger.info('deactivate "draw" interaction')
     if (this[_interactions].draw !== undefined) {
       this[_map].removeInteraction(this[_interactions].draw)
       this[_interactions].draw = undefined
@@ -4611,7 +4611,7 @@ class VolumeImageViewer {
   activateTranslateInteraction(options = {}) {
     this.deactivateTranslateInteraction()
 
-    console.info('activate "translate" interaction')
+    logger.info('activate "translate" interaction')
 
     const translateOptions = { layers: [this[_drawingLayer]] }
 
@@ -4641,12 +4641,12 @@ class VolumeImageViewer {
       this[_pointsSources]?.[uid]?.getFeatures()?.[0] ||
       this[_clustersSources]?.[uid]?.getFeatures()?.[0]
     if (!feature) {
-      console.warn(`Could not find a ROI with UID "${uid}" to zoom to.`)
+      logger.warn(`Could not find a ROI with UID "${uid}" to zoom to.`)
       return
     }
     const geometry = feature.getGeometry()
     if (!geometry) {
-      console.warn(`Feature with UID "${uid}" has no geometry to zoom to.`)
+      logger.warn(`Feature with UID "${uid}" has no geometry to zoom to.`)
       return
     }
     const view = this[_map].getView()
@@ -4731,7 +4731,7 @@ class VolumeImageViewer {
    * @returns {void}
    */
   deactivateTranslateInteraction() {
-    console.info('deactivate "translate" interaction')
+    logger.info('deactivate "translate" interaction')
     if (this[_interactions].translate) {
       this[_map].removeInteraction(this[_interactions].translate)
       this[_interactions].translate = undefined
@@ -4746,7 +4746,7 @@ class VolumeImageViewer {
   activateDragZoomInteraction(options = {}) {
     this.deactivateDragZoomInteraction()
 
-    console.info('activate "dragZoom" interaction')
+    logger.info('activate "dragZoom" interaction')
 
     const dragZoomOptions = { layers: [this[_drawingLayer]] }
 
@@ -4768,7 +4768,7 @@ class VolumeImageViewer {
    * Deactivate drag zoom interaction.
    */
   deactivateDragZoomInteraction() {
-    console.info('deactivate "dragZoom" interaction')
+    logger.info('deactivate "dragZoom" interaction')
     if (this[_interactions].dragZoom) {
       this[_map].removeInteraction(this[_interactions].dragZoom)
       this[_interactions].dragZoom = undefined
@@ -4783,7 +4783,7 @@ class VolumeImageViewer {
   activateSelectInteraction(options = {}) {
     this.deactivateSelectInteraction()
 
-    console.info('activate "select" interaction')
+    logger.info('activate "select" interaction')
 
     const selectOptions = { layers: [this[_drawingLayer]] }
 
@@ -4821,7 +4821,7 @@ class VolumeImageViewer {
    * Deactivate select interaction.
    */
   deactivateSelectInteraction() {
-    console.info('deactivate "select" interaction')
+    logger.info('deactivate "select" interaction')
     if (this[_interactions].select) {
       this[_map].removeInteraction(this[_interactions].select)
       this[_interactions].select = undefined
@@ -4844,7 +4844,7 @@ class VolumeImageViewer {
   activateDragPanInteraction(options = {}) {
     this.deactivateDragPanInteraction()
 
-    console.info('activate "drag pan" interaction')
+    logger.info('activate "drag pan" interaction')
 
     const dragPanOptions = {
       features: this[_features],
@@ -4868,7 +4868,7 @@ class VolumeImageViewer {
    * Deactivate drag pan interaction.
    */
   deactivateDragPanInteraction() {
-    console.info('deactivate "drag pan" interaction')
+    logger.info('deactivate "drag pan" interaction')
     if (this[_interactions].dragPan) {
       this[_map].removeInteraction(this[_interactions].dragPan)
       this[_interactions].dragPan = undefined
@@ -4882,7 +4882,7 @@ class VolumeImageViewer {
    */
   activateSnapInteraction(_options = {}) {
     this.deactivateSnapInteraction()
-    console.info('activate "snap" interaction')
+    logger.info('activate "snap" interaction')
     this[_interactions].snap = new Snap({
       source: this[_drawingSource],
     })
@@ -4894,7 +4894,7 @@ class VolumeImageViewer {
    * Deactivate snap interaction.
    */
   deactivateSnapInteraction() {
-    console.info('deactivate "snap" interaction')
+    logger.info('deactivate "snap" interaction')
     if (this[_interactions].snap) {
       this[_map].removeInteraction(this[_interactions].snap)
       this[_interactions].snap = undefined
@@ -4918,7 +4918,7 @@ class VolumeImageViewer {
   activateModifyInteraction(options = {}) {
     this.deactivateModifyInteraction()
 
-    console.info('activate "modify" interaction')
+    logger.info('activate "modify" interaction')
 
     const modifyOptions = {
       features: this[_features],
@@ -4969,7 +4969,7 @@ class VolumeImageViewer {
    * Deactivate modify interaction.
    */
   deactivateModifyInteraction() {
-    console.info('deactivate "modify" interaction')
+    logger.info('deactivate "modify" interaction')
     if (this[_interactions].modify) {
       this[_map].removeInteraction(this[_interactions].modify)
       this[_interactions].modify = undefined
@@ -5028,7 +5028,7 @@ class VolumeImageViewer {
   getROI(uid) {
     const feature = this[_drawingSource].getFeatureById(uid)
     if (feature == null) {
-      console.warn(`Could not find a ROI with UID "${uid}".`)
+      logger.warn(`Could not find a ROI with UID "${uid}".`)
       return
     }
     return this._getROIFromFeature(
@@ -5046,7 +5046,7 @@ class VolumeImageViewer {
    */
   addROIMeasurement(uid, item) {
     const meaning = item.ConceptNameCodeSequence[0].CodeMeaning
-    console.info(`add measurement "${meaning}" to ROI ${uid}`)
+    logger.info(`add measurement "${meaning}" to ROI ${uid}`)
     this[_features].forEach((feature) => {
       const id = feature.getId()
       if (id === uid) {
@@ -5069,7 +5069,7 @@ class VolumeImageViewer {
    */
   addROIEvaluation(uid, item) {
     const meaning = item.ConceptNameCodeSequence[0].CodeMeaning
-    console.info(`add qualitative evaluation "${meaning}" to ROI ${uid}`)
+    logger.info(`add qualitative evaluation "${meaning}" to ROI ${uid}`)
     this[_features].forEach((feature) => {
       const id = feature.getId()
       if (id === uid) {
@@ -5090,7 +5090,7 @@ class VolumeImageViewer {
    * @returns {roi.ROI} Regions of interest.
    */
   popROI() {
-    console.info('pop ROI')
+    logger.info('pop ROI')
     const feature = this[_features].pop()
     return this._getROIFromFeature(
       feature,
@@ -5113,13 +5113,13 @@ class VolumeImageViewer {
    * @param {number[]} styleOptions.fill.color - RGBA color of the body
    */
   addROI(roi, styleOptions = {}) {
-    console.info(`add ROI "${roi.uid}"`)
+    logger.info(`add ROI "${roi.uid}"`)
 
     /** Drawn features are already on the source; restyle instead of duplicating. */
     for (let i = 0; i < this[_features].getLength(); i++) {
       const existing = this[_features].item(i)
       if (existing.getId() === roi.uid) {
-        console.warn(`ROI "${roi.uid}" not added because it already exists`)
+        logger.warn(`ROI "${roi.uid}" not added because it already exists`)
         _addROIPropertiesToFeature(existing, roi.properties, true)
         _setFeatureStyle(existing, styleOptions)
         const isVisible = Object.keys(styleOptions).length !== 0
@@ -5229,7 +5229,7 @@ class VolumeImageViewer {
    */
   updateROI({ uid, properties = {} }) {
     if (!uid) return
-    console.info(`update ROI ${uid}`)
+    logger.info(`update ROI ${uid}`)
     const feature = this[_drawingSource].getFeatureById(uid)
     _addROIPropertiesToFeature(feature, properties)
     this[_annotationManager].onUpdate(feature)
@@ -5345,7 +5345,7 @@ class VolumeImageViewer {
    * @param {string} uid - Unique identifier of the region of interest
    */
   removeROI(uid) {
-    console.info(`remove ROI ${uid}`)
+    logger.info(`remove ROI ${uid}`)
     const feature = this[_drawingSource].getFeatureById(uid)
 
     if (feature) {
@@ -5365,7 +5365,7 @@ class VolumeImageViewer {
    * Remove all annotated regions of interest.
    */
   removeAllROIs() {
-    console.info('remove all ROIs')
+    logger.info('remove all ROIs')
     this[_features].clear()
   }
 
@@ -5373,7 +5373,7 @@ class VolumeImageViewer {
    * Hide annotated regions of interest.
    */
   hideROIs() {
-    logger.log('hide ROIs')
+    logger.info('hide ROIs')
     this[_drawingLayer].setVisible(false)
     this[_annotationManager].setVisible(false)
   }
@@ -5382,7 +5382,7 @@ class VolumeImageViewer {
    * Show annotated regions of interest.
    */
   showROIs() {
-    logger.log('show ROIs')
+    logger.info('show ROIs')
     this[_drawingLayer].setVisible(true)
     this[_annotationManager].setVisible(true)
   }
@@ -5489,7 +5489,7 @@ class VolumeImageViewer {
    * DICOM Microscopy Simple Bulk Annotations instance
    */
   addAnnotationGroups(metadata) {
-    console.info(
+    logger.info(
       'add annotation groups of Microscopy Bulk Simple Annotation instances ' +
         `of series "${metadata.SeriesInstanceUID}"`,
     )
@@ -5517,7 +5517,7 @@ class VolumeImageViewer {
             ]
           }
         } catch (error) {
-          console.warn(
+          logger.warn(
             'Failed to convert CIELab to RGB for annotation group:',
             error,
           )
@@ -5581,7 +5581,7 @@ class VolumeImageViewer {
       }
 
       if (this[_annotationGroups][annotationGroupUID]) {
-        console.info('annotation group already added', annotationGroupUID)
+        logger.info('annotation group already added', annotationGroupUID)
         return
       }
 
@@ -5592,7 +5592,7 @@ class VolumeImageViewer {
       const metadataItem =
         annotationGroup.metadata.AnnotationGroupSequence[annotationGroupIndex]
       if (!metadataItem) {
-        console.warn(
+        logger.warn(
           `skip annotation group "${annotationGroupUID}": invalid annotation group number or annotation group sequence`,
         )
         return
@@ -5653,10 +5653,10 @@ class VolumeImageViewer {
         success,
         failure,
       ) {
-        logger.log('load bulk annotations layer')
+        logger.info('load bulk annotations layer')
 
         const processBulkAnnotations = (retrievedBulkdata) => {
-          logger.log('process bulk annotations', retrievedBulkdata)
+          logger.info('process bulk annotations', retrievedBulkdata)
           areAnnotationsLoaded = true
 
           const [graphicData, graphicIndex, measurements] = retrievedBulkdata
@@ -5665,7 +5665,7 @@ class VolumeImageViewer {
           logger.debug('graphic index:', graphicIndex?.length)
           logger.debug('measurements:', measurements?.length)
 
-          logger.log(
+          logger.info(
             'compute statistics for measurement values ' +
               `of annotation group "${annotationGroupUID}"`,
           )
@@ -5707,7 +5707,7 @@ class VolumeImageViewer {
             isHighResolution: isHighResolution(),
           })
 
-          logger.log(
+          logger.info(
             `add n=${features.length} annotations ` +
               `for annotation group "${annotationGroupUID}"`,
           )
@@ -5718,17 +5718,17 @@ class VolumeImageViewer {
           this.clear()
           this.addFeatures(features)
           success(features)
-          logger.log('number of annotations:', numberOfAnnotations)
+          logger.info('number of annotations:', numberOfAnnotations)
         }
 
         const cachedBulkAnnotations =
           getCachedBulkAnnotations(annotationGroupUID)
         if (cachedBulkAnnotations) {
           try {
-            logger.log('use cached bulk annotations')
+            logger.info('use cached bulk annotations')
             processBulkAnnotations(cachedBulkAnnotations)
           } catch (error) {
-            console.error('Failed to process cached bulk annotations', error)
+            logger.error('Failed to process cached bulk annotations', error)
             const customError = new CustomError(
               errorTypes.VISUALIZATION,
               `Failed to process cached bulk annotations: ${error.message}`,
@@ -5769,7 +5769,7 @@ class VolumeImageViewer {
                   retrievedBulkdata[index] = result.value
                 } else {
                   hasFailure = true
-                  console.error(errors[index], result.reason)
+                  logger.error(errors[index], result.reason)
                   const customError = new CustomError(
                     errorTypes.VISUALIZATION,
                     `${errors[index]}: ${result.reason}`,
@@ -5786,12 +5786,12 @@ class VolumeImageViewer {
                 failure()
                 return
               }
-              logger.log('retrieve and cache bulk annotations')
+              logger.info('retrieve and cache bulk annotations')
               cacheBulkAnnotations(annotationGroupUID, retrievedBulkdata)
               processBulkAnnotations(retrievedBulkdata)
             })
             .catch((error) => {
-              console.error(
+              logger.error(
                 'Failed to retrieve and cache bulk annotations',
                 error,
               )
@@ -5862,7 +5862,7 @@ class VolumeImageViewer {
           case 'ELLIPSE':
             return ellipseLoader
           default:
-            console.warn(`Unsupported graphic type "${graphicType}"`)
+            logger.warn(`Unsupported graphic type "${graphicType}"`)
             return polygonsLoader
         }
       }
@@ -5879,7 +5879,7 @@ class VolumeImageViewer {
           case 'ELLIPSE':
             return getEllipseFeature
           default:
-            console.warn(`Unsupported graphic type "${graphicType}"`)
+            logger.warn(`Unsupported graphic type "${graphicType}"`)
             return getPolygonFeature
         }
       }
@@ -5968,7 +5968,7 @@ class VolumeImageViewer {
        * The annotations will be drawn inside the viewport area for better performance.
        */
       const debouncedUpdate = debounce(() => {
-        logger.log('change:center event')
+        logger.info('change:center event')
         const isVisible = annotationGroup.activeLayer().getVisible()
         if (
           isVisible &&
@@ -5976,7 +5976,7 @@ class VolumeImageViewer {
           areAnnotationsLoaded === true &&
           isHighResolution()
         ) {
-          logger.log('load high resolution bulk annotations')
+          logger.info('load high resolution bulk annotations')
           bulkAnnotationsLoader.call(
             highResSource,
             highResFeatureFunc,
@@ -6032,7 +6032,7 @@ class VolumeImageViewer {
       if (graphicType !== 'POINT') {
         trackGroupKey(
           this[_map].on('moveend', () => {
-            logger.log('moveend event')
+            logger.info('moveend event')
             const atLeastOneVisible = annotationGroup.layers.some(
               (l) => l.getVisible() === true,
             )
@@ -6311,7 +6311,7 @@ class VolumeImageViewer {
 
     const annotationGroup = this[_annotationGroups][annotationGroupUID]
 
-    logger.log(`remove annotation group ${annotationGroupUID}`)
+    logger.info(`remove annotation group ${annotationGroupUID}`)
 
     unlistenKeys(annotationGroup.listenerKeys)
     annotationGroup.listenerKeys = []
@@ -6361,7 +6361,7 @@ class VolumeImageViewer {
     }
 
     const annotationGroup = this[_annotationGroups][annotationGroupUID]
-    logger.log(`show annotation group ${annotationGroupUID}`, annotationGroup)
+    logger.info(`show annotation group ${annotationGroupUID}`, annotationGroup)
     this.setAnnotationGroupStyle(annotationGroupUID, styleOptions)
     annotationGroup.activeLayer().setVisible(true)
   }
@@ -6383,7 +6383,7 @@ class VolumeImageViewer {
     }
 
     const annotationGroup = this[_annotationGroups][annotationGroupUID]
-    logger.log(`hide annotation group ${annotationGroupUID}`, annotationGroup)
+    logger.info(`hide annotation group ${annotationGroupUID}`, annotationGroup)
     annotationGroup.activeLayer().setVisible(false)
   }
 
@@ -6500,7 +6500,7 @@ class VolumeImageViewer {
 
     const annotationGroup = this[_annotationGroups][annotationGroupUID]
 
-    console.info(
+    logger.info(
       `set style for annotation group "${annotationGroupUID}"`,
       styleOptions,
     )
@@ -6764,7 +6764,7 @@ class VolumeImageViewer {
       }
     })
 
-    console.info(
+    logger.info(
       'add segments of Segmentation instances of series ' +
         `"${refSegmentation.SeriesInstanceUID}"`,
     )
@@ -6871,13 +6871,13 @@ class VolumeImageViewer {
 
     refSegmentation.SegmentSequence.forEach((item, _index) => {
       const segmentNumber = Number(item.SegmentNumber)
-      console.info(`add segment #${segmentNumber}`)
+      logger.info(`add segment #${segmentNumber}`)
       let segmentUID = _generateUID({
         value: refSegmentation.SOPInstanceUID + segmentNumber.toString(),
       })
 
       if (this[_segments][segmentUID]) {
-        console.info(`segment "${segmentUID}" already exists`)
+        logger.info(`segment "${segmentUID}" already exists`)
         return
       }
 
@@ -6920,7 +6920,7 @@ class VolumeImageViewer {
               Math.max(0, Math.min(255, Math.round(rgb[2] * 255))),
             ]
           } catch (error) {
-            console.warn(
+            logger.warn(
               `Failed to convert RecommendedDisplayCIELabValue for segment #${segmentNumber}:`,
               error,
             )
@@ -7160,7 +7160,7 @@ class VolumeImageViewer {
             event.tile.setState(TileState.EMPTY)
             return
           }
-          console.error(
+          logger.error(
             `error loading tile of segment "${segmentUID}"`,
             event.tile?.error_?.message || event,
           )
@@ -7206,7 +7206,7 @@ class VolumeImageViewer {
           minResolution,
         })
         segment.layer.on('error', (event) => {
-          console.error(`error rendering segment "${segmentUID}"`, event)
+          logger.error(`error rendering segment "${segmentUID}"`, event)
           const error = new CustomError(
             errorTypes.VISUALIZATION,
             `error rendering segment "${segmentUID}": ${event.message}`,
@@ -7276,7 +7276,7 @@ class VolumeImageViewer {
       )
       return
     }
-    logger.log(`show segment ${segmentUID}`)
+    logger.info(`show segment ${segmentUID}`)
 
     const container = this[_map].getTargetElement() || this[_container]
 
@@ -7301,10 +7301,7 @@ class VolumeImageViewer {
           }
         }
       } catch (error) {
-        console.error(
-          `Failed to set loader for segment "${segmentUID}":`,
-          error,
-        )
+        logger.error(`Failed to set loader for segment "${segmentUID}":`, error)
       }
     }
 
@@ -7371,7 +7368,7 @@ class VolumeImageViewer {
    */
   zoomToSegment(segmentUID) {
     if (!(segmentUID in this[_segments])) {
-      console.warn(
+      logger.warn(
         `Cannot zoom to segment. Could not find segment "${segmentUID}".`,
       )
       return
@@ -7379,7 +7376,7 @@ class VolumeImageViewer {
 
     const segment = this[_segments][segmentUID]
     if (segment.isAbsent || segment.boundingBox == null) {
-      console.warn(
+      logger.warn(
         `Cannot zoom to segment "${segmentUID}": segment is absent ` +
           '(no frame data / bounding box).',
       )
@@ -7398,7 +7395,7 @@ class VolumeImageViewer {
       extentWidth <= 0 ||
       extentHeight <= 0
     ) {
-      console.warn(
+      logger.warn(
         `Cannot zoom to segment "${segmentUID}": invalid bounding box.`,
       )
       return
@@ -7418,7 +7415,7 @@ class VolumeImageViewer {
      */
     const viewportSize = this[_map].getSize()
     if (!viewportSize) {
-      console.warn('Cannot get map size for zoom calculation')
+      logger.warn('Cannot get map size for zoom calculation')
       return
     }
 
@@ -7483,7 +7480,7 @@ class VolumeImageViewer {
     }
 
     const segment = this[_segments][segmentUID]
-    logger.log(`hide segment ${segmentUID}`)
+    logger.info(`hide segment ${segmentUID}`)
     segment.layer.setVisible(false)
 
     this._syncStackedDerivedLegendOverlays()
@@ -7979,7 +7976,7 @@ class VolumeImageViewer {
 
       /** Ensure the palette color lookup table has data */
       if (!paletteColorLookupTable.data) {
-        console.warn(
+        logger.warn(
           `Palette color lookup table for segment ${segmentUID} has no data. Ensure the palette contains valid data property. Skipping style update.`,
         )
         return
@@ -8140,7 +8137,7 @@ class VolumeImageViewer {
       }
     })
 
-    console.info(
+    logger.info(
       'add mappings of Parametric Map instances of series ' +
         `"${refParametricMap.SeriesInstanceUID}"`,
     )
@@ -8314,7 +8311,7 @@ class VolumeImageViewer {
         interpolate: this[_parametricMapInterpolate],
       })
       mapping.onTileLoadError = (event) => {
-        console.error(
+        logger.error(
           `error loading tile of mapping "${mappingUID}"`,
           event.tile?.error_?.message || event,
         )
@@ -8341,7 +8338,7 @@ class VolumeImageViewer {
         }),
       })
       mapping.layer.on('error', (event) => {
-        console.error(`error rendering mapping "${mappingUID}"`, event)
+        logger.error(`error rendering mapping "${mappingUID}"`, event)
         const error = new CustomError(
           errorTypes.VISUALIZATION,
           `error rendering mapping "${mappingUID}": ${event.message}`,
@@ -8404,7 +8401,7 @@ class VolumeImageViewer {
     }
 
     const mapping = this[_mappings][mappingUID]
-    logger.log(`show mapping ${mappingUID}`)
+    logger.info(`show mapping ${mappingUID}`)
 
     const container = this[_map].getTargetElement()
     if (container && !mapping.hasLoader) {
@@ -8471,7 +8468,7 @@ class VolumeImageViewer {
     }
 
     const mapping = this[_mappings][mappingUID]
-    logger.log(`hide mapping ${mappingUID}`)
+    logger.info(`hide mapping ${mappingUID}`)
     mapping.layer.setVisible(false)
     this._syncStackedDerivedLegendOverlays()
   }
@@ -8713,7 +8710,7 @@ class _NonVolumeImageViewer {
     ]
 
     const imageLoadFunction = (image, _src) => {
-      console.info(`load ${imageFlavor} image`)
+      logger.info(`load ${imageFlavor} image`)
       const mediaType = 'image/png'
       const queryParams = {}
 
@@ -8840,7 +8837,7 @@ class _NonVolumeImageViewer {
    */
   render({ container }) {
     if (container == null) {
-      console.error('container must be provided for rendering images')
+      logger.error('container must be provided for rendering images')
       const error = new CustomError(
         errorTypes.VISUALIZATION,
         'container must be provided for rendering images',

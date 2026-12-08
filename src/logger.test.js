@@ -196,3 +196,64 @@ describe('onLoggerConfigChange', () => {
     expect(seen).toHaveLength(1)
   })
 })
+
+describe('Logger output', () => {
+  const methods = ['debug', 'log', 'info', 'warn', 'error']
+  let spies
+
+  beforeEach(() => {
+    spies = Object.fromEntries(
+      methods.map((method) => [
+        method,
+        jest.spyOn(console, method).mockImplementation(() => {}),
+      ]),
+    )
+  })
+
+  afterEach(() => {
+    for (const spy of Object.values(spies)) {
+      spy.mockRestore()
+    }
+    resetLoggerOptions()
+  })
+
+  const emitAll = () => {
+    for (const method of methods) {
+      logger[method](`${method} message`)
+    }
+  }
+
+  const called = () => methods.filter((method) => spies[method].mock.calls.length > 0)
+
+  it('emits each method with the console method of the same name', () => {
+    setLogLevel('DEBUG')
+    emitAll()
+    for (const method of methods) {
+      expect(spies[method]).toHaveBeenCalledTimes(1)
+      expect(spies[method]).toHaveBeenCalledWith(`${method} message`)
+    }
+  })
+
+  it('prints nothing at NONE', () => {
+    setLogLevel('NONE')
+    emitAll()
+    expect(called()).toEqual([])
+  })
+
+  it('prints only warnings and errors at the default level', () => {
+    emitAll()
+    expect(called()).toEqual(['warn', 'error'])
+  })
+
+  it('prints info and log, but not debug, at LOG', () => {
+    setLogLevel('LOG')
+    emitAll()
+    expect(called()).toEqual(['log', 'info', 'warn', 'error'])
+  })
+
+  it('prints only errors at ERROR', () => {
+    setLogLevel('ERROR')
+    emitAll()
+    expect(called()).toEqual(['error'])
+  })
+})
