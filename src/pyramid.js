@@ -453,11 +453,11 @@ function _isSparseTileMissing(pyramid, channel, z, x, y) {
  * Call a retrieve method of a DICOMweb client, cancelling the HTTP request
  * when the signal is aborted.
  *
- * The signal is passed to dicomweb-client as `request.signal`, which a
- * version with signal support (dcmjs-org/dicomweb-client#144, not released
- * yet) uses to abort the request that is actually sent (after request hooks)
- * without reporting it to the client's `errorInterceptor`. Released versions
- * ignore `request.signal`, so our own XMLHttpRequest is also passed as
+ * The signal is passed to dicomweb-client as `request.signal`. From 0.12.0
+ * on, the client uses it to abort the request that is actually sent (after
+ * request hooks) without reporting it to the client's `errorInterceptor`.
+ * The client is the application's, and versions before 0.12.0 ignore
+ * `request.signal`, so our own XMLHttpRequest is also passed as
  * `request.instance` and aborted.
  *
  * @param {Object} client - DICOMweb client
