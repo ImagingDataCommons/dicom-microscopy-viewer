@@ -14,6 +14,7 @@
  */
 
 import * as annotationModule from '../../annotation.js'
+import { logger } from '../../logger.js'
 import {
   browserSupportsBulkStreaming,
   getStreamableBulkVrInfo,
@@ -115,7 +116,7 @@ export async function fetchGraphicDataForGroup(options) {
         if (signal?.aborted === true) {
           throw error
         }
-        console.warn(
+        logger.warn(
           '[bulkAnnotations] streaming graphic data retrieve failed; falling back to monolithic fetch.',
           error,
         )
@@ -182,7 +183,7 @@ export async function fetchMeasurementsForGroup({
   client,
 }) {
   if (typeof fetchMeasurements !== 'function') {
-    console.warn(
+    logger.warn(
       '[bulkAnnotations] "_fetchMeasurements" is not exported by annotation.js; returning no measurements.',
     )
     return []

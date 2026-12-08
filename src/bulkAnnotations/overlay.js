@@ -8,6 +8,7 @@
  */
 
 import Layer from 'ol/layer/Layer'
+import { logger } from '../logger.js'
 
 import { importLazyChunk } from './lazyImport.js'
 import { olViewStateToDeck } from './viewState.js'
@@ -46,7 +47,7 @@ export async function createBulkAnnotationDeck({
     typeof WebGLRenderingContext === 'undefined' &&
     typeof WebGL2RenderingContext === 'undefined'
   ) {
-    console.warn(
+    logger.warn(
       '[bulkAnnotations] WebGL unavailable; deck.gl overlay disabled (headless/jsdom).',
     )
     return null
@@ -93,7 +94,7 @@ export async function createBulkAnnotationDeck({
       onError:
         onError ||
         ((err) => {
-          console.error('[bulkAnnotations] Deck error', err)
+          logger.error('[bulkAnnotations] Deck error', err)
         }),
       onDeviceInitialized: (device) => {
         onDeviceInitialized?.(device)
@@ -105,7 +106,7 @@ export async function createBulkAnnotationDeck({
             'webglcontextlost',
             (event) => {
               event.preventDefault()
-              console.warn('[bulkAnnotations] WebGL context lost')
+              logger.warn('[bulkAnnotations] WebGL context lost')
             },
             false,
           )
@@ -113,7 +114,7 @@ export async function createBulkAnnotationDeck({
       },
     })
   } catch (error) {
-    console.warn('[bulkAnnotations] Failed to create Deck instance', error)
+    logger.warn('[bulkAnnotations] Failed to create Deck instance', error)
     return null
   }
 }
@@ -139,7 +140,7 @@ export function createDeckOlLayer({ deck, getLayers }) {
       try {
         layers = getLayers() || []
       } catch (error) {
-        console.error('[bulkAnnotations] getLayers failed', error)
+        logger.error('[bulkAnnotations] getLayers failed', error)
       }
       deck.setProps({
         width,
@@ -177,7 +178,7 @@ export function disposeBulkAnnotationOverlay({ deck, olLayer, map }) {
       deck.finalize()
       deckParent?.remove?.()
     } catch (error) {
-      console.warn('[bulkAnnotations] Deck finalize failed', error)
+      logger.warn('[bulkAnnotations] Deck finalize failed', error)
     }
   }
 }

@@ -3,6 +3,7 @@
  * layers built on it).
  */
 
+import { logger } from '../logger.js'
 import { getMicroscopyHref } from '../webWorker/webWorkerManager.js'
 
 /**
@@ -71,7 +72,7 @@ export async function importLazyChunk(load) {
       throw error
     }
     if (currentPublicPath() !== href) {
-      console.warn(
+      logger.warn(
         '[bulkAnnotations] could not load a deck.gl chunk next to the DMV ' +
           `script; loading it from "${href}"`,
       )
