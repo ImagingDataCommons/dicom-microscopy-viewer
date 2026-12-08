@@ -1,5 +1,6 @@
 import dicomiccFactory from '@imagingdatacommons/dicomicc/dist/dicomiccwasm.js'
 import dicomiccWASM from '@imagingdatacommons/dicomicc/dist/dicomiccwasm.wasm'
+import { logger } from '../../logger.js'
 import { inlineBinaryToUint8Array } from './inlineBinaryToUint8Array.js'
 import Transformer from './transformerAbstract.js'
 
@@ -78,7 +79,7 @@ export default class ColorTransformer extends Transformer {
         break
       default:
         if (this.iccOutputTypeString !== 'srgb') {
-          console.warn(
+          logger.warn(
             `Unsupported ICC output type "${this.iccOutputTypeString}". Falling back to "srgb".`,
           )
         }
@@ -99,7 +100,7 @@ export default class ColorTransformer extends Transformer {
       // this SOP Instance UID so that downstream code can fall back to returning
       // the original frame instead of failing inside the WASM codec.
       if (!profile) {
-        console.warn(
+        logger.warn(
           `Skipping ICC color transformation for SOP Instance UID ${sopInstanceUID} because the ICC profile could not be parsed.`,
         )
         continue

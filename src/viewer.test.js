@@ -1402,3 +1402,29 @@ describe('VolumeImageReader and VolumeImageViewer', () => {
     viewer.cleanup()
   })
 })
+
+describe('viewer messages follow the log level', () => {
+  const { disposeLayer } = require('./viewer.js')
+  const { resetLoggerOptions, setLogLevel } = require('./logger.js')
+  let info
+
+  beforeEach(() => {
+    info = jest.spyOn(console, 'info').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    info.mockRestore()
+    resetLoggerOptions()
+  })
+
+  it('prints nothing for a disposed layer at the default level', () => {
+    disposeLayer(null)
+    expect(info).not.toHaveBeenCalled()
+  })
+
+  it('prints the message with console.info at LOG', () => {
+    setLogLevel('LOG')
+    disposeLayer(null)
+    expect(info).toHaveBeenCalledWith('dispose layer:', null)
+  })
+})
