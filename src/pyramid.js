@@ -585,7 +585,7 @@ async function _retrieveTile({
     const dimensionOrganizationType =
       pyramid.dimensionOrganizationTypes?.[level]
     if (dimensionOrganizationType === 'TILED_FULL') {
-      console.warn(
+      logger.warn(
         `could not load tile "${index}" at level ${level}, ` +
           'this tile does not exist',
       )

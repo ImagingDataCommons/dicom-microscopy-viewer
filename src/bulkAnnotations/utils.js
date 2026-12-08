@@ -6,6 +6,7 @@ import PointGeometry from 'ol/geom/Point'
 import PolygonGeometry from 'ol/geom/Polygon'
 
 import { _getCoordinates, _getPoint } from '../annotation'
+import { logger } from '../logger.js'
 import {
   _geometryCoordinates2scoord3dCoordinates,
   _scoord3dCoordinates2geometryCoordinates,
@@ -472,8 +473,8 @@ export const getFeaturesFromBulkAnnotations = ({
   const annotationCoordinateType =
     annotationGroup.metadata.AnnotationCoordinateType
 
-  console.info('create features from bulk annotations')
-  console.info('coordinate dimensionality:', coordinateDimensionality)
+  logger.log('create features from bulk annotations')
+  logger.log('coordinate dimensionality:', coordinateDimensionality)
 
   const { topLeft, bottomRight } = getViewportBoundingBox({
     view,
@@ -555,7 +556,7 @@ export const getFeaturesFromBulkAnnotations = ({
     features.push(feature)
   }
 
-  console.debug('num of features:', features.length)
+  logger.debug('num of features:', features.length)
 
   return features
 }
