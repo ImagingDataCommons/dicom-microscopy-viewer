@@ -3,12 +3,28 @@ const testCase2 = require('../test/data/HTA9_1_BA_L.json')
 const testCase3 = require('../test/data/C3N-01016-22.json')
 
 const dmv = require('./dicom-microscopy-viewer.js')
+const TileState = require('ol/TileState').default
 
 jest.mock(
   'ol/webgl/Helper',
   () => jest.fn(() => null),
   { virtual: true }
 )
+
+/** The options each OpenLayers map was created with */
+const mockMapOptions = new WeakMap()
+jest.mock('ol/Map', () => {
+  const OlMap = jest.requireActual('ol/Map').default
+  return {
+    __esModule: true,
+    default: class extends OlMap {
+      constructor (options) {
+        super(options)
+        mockMapOptions.set(this, options)
+      }
+    }
+  }
+})
 
 window.ResizeObserver = window.ResizeObserver || jest.fn().mockImplementation(() => ({
   disconnect: jest.fn(),
@@ -1080,6 +1096,87 @@ describe.each(testCases)('test viewer API for segments of "$name"', ({
     })
     const styleOpacities = segmentUIDs.map(uid => viewer.getSegmentStyle(uid).opacity)
     expect(added.map(layer => layer.getOpacity())).toEqual(styleOpacities)
+  })
+
+  it('should limit a tiled segment layer to where the segment has frames', () => {
+    const map = viewer.getMap()
+    const before = new Set(map.getLayers().getArray())
+    inputs.segmentations.forEach(metadata => {
+      viewer.addSegments(metadata)
+    })
+    const added = map.getLayers().getArray().filter(layer => !before.has(layer))
+    const segmentUIDs = Object.keys(expectations.segments)
+    if (segmentUIDs.length === 0) return
+    /** The viewer's own segment table, to read each segment's layer extent */
+    const table = Object.getOwnPropertySymbols(viewer)
+      .map(symbol => viewer[symbol])
+      .find(value =>
+        value != null &&
+        typeof value === 'object' &&
+        segmentUIDs.every(uid => value[uid]?.layer != null)
+      )
+    expect(table).toBeDefined()
+    let tiledLayers = 0
+    segmentUIDs.forEach((uid, index) => {
+      const layer = added[index]
+      expect(layer).toBe(table[uid].layer)
+      if (typeof layer.getLayers === 'function') return
+      tiledLayers += 1
+      /**
+       * The extent over all levels, not the finest level's bounding box: a
+       * sparse pyramid's coarser levels may cover more than its finest
+       */
+      expect(table[uid].layerExtent).not.toBeNull()
+      expect(layer.getExtent()).toEqual(table[uid].layerExtent)
+    })
+    expect(tiledLayers).toBeGreaterThan(0)
+  })
+
+  it('should make a LABELMAP tile without the segment empty, not an error', () => {
+    const { EmptyLabelmapTileError } = require('./pyramid.js')
+    inputs.segmentations.forEach(metadata => {
+      viewer.addSegments(metadata)
+    })
+    const segmentUIDs = Object.keys(expectations.segments)
+    if (segmentUIDs.length === 0) return
+    const table = Object.getOwnPropertySymbols(viewer)
+      .map(symbol => viewer[symbol])
+      .find(value =>
+        value != null &&
+        typeof value === 'object' &&
+        segmentUIDs.every(uid => value[uid]?.layer != null)
+      )
+    expect(table).toBeDefined()
+    const segment = segmentUIDs
+      .map(uid => table[uid])
+      .find(record => typeof record.onTileLoadError === 'function')
+    expect(segment).toBeDefined()
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const tile = {
+      getError: () => new EmptyLabelmapTileError(),
+      setState: jest.fn()
+    }
+    segment.onTileLoadError({ tile })
+    expect(tile.setState).toHaveBeenCalledWith(TileState.EMPTY)
+    expect(consoleError).not.toHaveBeenCalled()
+
+    /** Any other error is still reported, and the tile left as it is */
+    const failed = {
+      getError: () => new Error('retrieval failed'),
+      setState: jest.fn()
+    }
+    segment.onTileLoadError({ tile: failed })
+    expect(failed.setState).not.toHaveBeenCalled()
+    expect(consoleError).toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it('should load more tiles at once than the OpenLayers default', () => {
+    /**
+     * Every shown segment is its own layer, and OpenLayers counts each
+     * layer's tile against this limit (default 16)
+     */
+    expect(mockMapOptions.get(viewer.getMap()).maxTilesLoading).toBe(64)
   })
 
   it('should set segment style', () => {
