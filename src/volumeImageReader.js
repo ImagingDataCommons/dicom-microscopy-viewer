@@ -1,5 +1,6 @@
 import { CustomError, errorCodes, errorTypes } from './customError'
 import { SOPClassUIDs } from './enums'
+import { logger } from './logger.js'
 import { VLWholeSlideMicroscopyImage } from './metadata.js'
 import {
   _areImagePyramidsEqual,
@@ -623,13 +624,13 @@ class VolumeImageReader {
         metadata: channel.pyramid.metadata,
         client: this[_client],
         onError: (error) => {
-          console.error('Failed to fetch ICC profiles:', error)
+          logger.error('Failed to fetch ICC profiles:', error)
         },
       })
         .then((profiles) => (profiles.length > 0 ? profiles : undefined))
         .catch((error) => {
           /** Decode without ICC profiles rather than failing every tile */
-          console.error('Failed to fetch ICC profiles:', error)
+          logger.error('Failed to fetch ICC profiles:', error)
           return undefined
         })
     }

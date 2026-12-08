@@ -3,6 +3,7 @@ import LineStringGeometry from 'ol/geom/LineString'
 import PointGeometry from 'ol/geom/Point'
 import PolygonGeometry, { fromCircle } from 'ol/geom/Polygon'
 import Enums from './enums'
+import { logger } from './logger.js'
 import { Ellipse, Point, Polygon, Polyline } from './scoord3d.js'
 
 import { applyInverseTransform, applyTransform } from './utils.js'
@@ -59,7 +60,7 @@ function _geometry2Scoord3d(feature, pyramid, affine) {
     return new Ellipse({ coordinates, frameOfReferenceUID })
   } else {
     // TODO: Combine multiple points into MULTIPOINT.
-    console.error(`unknown geometry type "${type}"`)
+    logger.error(`unknown geometry type "${type}"`)
   }
 }
 
@@ -116,7 +117,7 @@ function _scoord3d2Geometry(scoord3d, affine) {
     // and internally it calculates the Radius
     return new CircleGeometry(coordinates, null, 'XY')
   } else {
-    console.error(`unsupported graphic type "${type}"`)
+    logger.error(`unsupported graphic type "${type}"`)
   }
 }
 
@@ -215,7 +216,7 @@ function _scoord3dCoordinates2geometryCoordinates(coordinates, affine) {
     return coordinates[0]
   }
   if (outOfFrame) {
-    console.warn('found coordinates outside slide coordinate system 25 x 76 mm')
+    logger.warn('found coordinates outside slide coordinate system 25 x 76 mm')
   }
   return coordinates
 }

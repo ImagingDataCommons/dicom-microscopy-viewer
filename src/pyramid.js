@@ -55,7 +55,7 @@ async function _getIccProfiles({ metadata, client, onError }) {
         iccProfile = metadataItem.ICCProfile
       }
       if (!iccProfile) {
-        console.warn(
+        logger.warn(
           `ICC Profile was not found for image "${image.SOPInstanceUID}"`,
         )
         return null
@@ -223,7 +223,7 @@ function _computeImagePyramid({ metadata }) {
 
   const nLevels = pyramidMetadata.length
   if (nLevels === 0) {
-    console.error('empty pyramid - no levels found')
+    logger.error('empty pyramid - no levels found')
   }
   const pyramidBaseMetadata = pyramidMetadata[nLevels - 1]
 
@@ -279,7 +279,7 @@ function _computeImagePyramid({ metadata }) {
     let zoomFactor = baseTotalPixelMatrixColumns / totalPixelMatrixColumns
     const previousZoomFactor = pyramidResolutions[pyramidResolutions.length - 1]
     if (previousZoomFactor != null && zoomFactor <= previousZoomFactor) {
-      console.warn(
+      logger.warn(
         'zoom factor of pyramid level is not strictly greater than that of ' +
           'the previous (finer) level; nudging it to keep OpenLayers ' +
           'resolutions unique and strictly descending: ',
@@ -330,7 +330,7 @@ function _computeImagePyramid({ metadata }) {
 function _areImagePyramidsEqual(pyramid, refPyramid) {
   // Check that all the channels have the same pyramid parameters
   if (!are1DArraysAlmostEqual(pyramid.extent, refPyramid.extent)) {
-    console.warn(
+    logger.warn(
       'pyramid has different extent as reference pyramid: ',
       pyramid.extent,
       refPyramid.extent,
@@ -338,7 +338,7 @@ function _areImagePyramidsEqual(pyramid, refPyramid) {
     return false
   }
   if (!are2DArraysAlmostEqual(pyramid.origins, refPyramid.origins)) {
-    console.warn(
+    logger.warn(
       'pyramid has different origins as reference pyramid: ',
       pyramid.origins,
       refPyramid.origins,
@@ -346,7 +346,7 @@ function _areImagePyramidsEqual(pyramid, refPyramid) {
     return false
   }
   if (!are1DArraysAlmostEqual(pyramid.resolutions, refPyramid.resolutions)) {
-    console.warn(
+    logger.warn(
       'pyramid has different resolutions as reference pyramid: ',
       pyramid.resolutions,
       refPyramid.resolutions,
@@ -354,7 +354,7 @@ function _areImagePyramidsEqual(pyramid, refPyramid) {
     return false
   }
   if (!are2DArraysAlmostEqual(pyramid.gridSizes, refPyramid.gridSizes)) {
-    console.warn(
+    logger.warn(
       'pyramid has different grid sizes as reference pyramid: ',
       pyramid.gridSizes,
       refPyramid.gridSizes,
@@ -362,7 +362,7 @@ function _areImagePyramidsEqual(pyramid, refPyramid) {
     return false
   }
   if (!are2DArraysAlmostEqual(pyramid.tileSizes, refPyramid.tileSizes)) {
-    console.warn(
+    logger.warn(
       'pyramid has different tile sizes as reference pyramid: ',
       pyramid.tileSizes,
       refPyramid.tileSizes,
@@ -372,7 +372,7 @@ function _areImagePyramidsEqual(pyramid, refPyramid) {
   if (
     !are2DArraysAlmostEqual(pyramid.pixelSpacings, refPyramid.pixelSpacings)
   ) {
-    console.warn(
+    logger.warn(
       'pyramid has different pixel spacings as reference pyramid: ',
       pyramid.pixelSpacings,
       refPyramid.pixelSpacings,
@@ -1061,7 +1061,7 @@ function _filterImagesByResolution(
               image.TotalPixelMatrixColumns,
       )
       if (hasThumbnailEquivalentVolumeImage) {
-        console.debug(
+        logger.debug(
           'Thumbnail image has equivalent volume image resolution, skipping thumbnail.',
           image.SOPInstanceUID,
         )
@@ -1086,7 +1086,7 @@ function _filterImagesByResolution(
       _hasImageFlavor(image, VOLUME) &&
       image.TotalPixelMatrixColumns < minThumbnailColumns
     ) {
-      console.debug(
+      logger.debug(
         'Volume image is coarser than THUMBNAIL; skipping so the ' +
           'thumbnail is used for overview.',
         image.SOPInstanceUID,
@@ -1150,7 +1150,7 @@ function _groupVolumeImages({
   if (colorOpticalPathIdentifiers.length > 0) {
     const id = colorOpticalPathIdentifiers[0]
     if (colorOpticalPathIdentifiers.length > 1) {
-      console.warn(
+      logger.warn(
         'Volume Image Viewer detected more than one color image, ' +
           'but only one color image can be loaded and visualized at a time. ' +
           'Only the first detected color image will be loaded.',
@@ -1317,7 +1317,7 @@ function _fitImagePyramid(pyramid, refPyramid) {
   }
 
   if (matchingLevelIndices.length === 0) {
-    console.warn(
+    logger.warn(
       'No matching pyramid levels found, handling fixed pixel spacing case...',
     )
 
@@ -1447,7 +1447,7 @@ function _fitImagePyramid(pyramid, refPyramid) {
              */
             fittedPyramid.usePerFramePlacement = true
             tileOriginOffset = [0, 0]
-            console.warn(
+            logger.warn(
               `[SPARSE] ${inconsistentCount}/${perframeFuncGroups.length} frames have different sub-tile offsets; using per-frame placement.`,
             )
           } else {
@@ -1961,7 +1961,7 @@ function _showCanvasInImage(canvas, img) {
   /** An empty source makes the image fail, so the frame reports an error */
   const fail = (error) => {
     if (error !== undefined) {
-      console.error('failed to encode a frame image:', error)
+      logger.error('failed to encode a frame image:', error)
     }
     img.src = ''
   }
@@ -2068,7 +2068,7 @@ function _createPerFrameImageLoadFunction(options) {
         )
       })
       .catch((error) => {
-        console.error('error loading per-frame SEG image', error)
+        logger.error('error loading per-frame SEG image', error)
         image.getImage().src = ''
       })
   }

@@ -100,7 +100,7 @@ function _handler(data, doneCallback, failCallback) {
             ])
           })
           .catch((error) => {
-            console.warn('Unable to transform frame', error)
+            logger.warn('Unable to transform frame', error)
             doneCallback({ frameData: decodedFrame.buffer }, [
               decodedFrame.buffer,
             ])

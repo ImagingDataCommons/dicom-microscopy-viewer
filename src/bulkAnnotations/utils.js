@@ -473,8 +473,8 @@ export const getFeaturesFromBulkAnnotations = ({
   const annotationCoordinateType =
     annotationGroup.metadata.AnnotationCoordinateType
 
-  logger.log('create features from bulk annotations')
-  logger.log('coordinate dimensionality:', coordinateDimensionality)
+  logger.info('create features from bulk annotations')
+  logger.info('coordinate dimensionality:', coordinateDimensionality)
 
   const { topLeft, bottomRight } = getViewportBoundingBox({
     view,

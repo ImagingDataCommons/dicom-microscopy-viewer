@@ -1,4 +1,5 @@
 import dcmjs from 'dcmjs'
+import { logger } from './logger.js'
 import { _fetchBulkdata, throttle } from './utils.js'
 
 const _attrs = Symbol('attrs')
@@ -263,7 +264,7 @@ async function _fetchGraphicData({
   } else {
     if (bulkdataItem == null) {
       /** Attempt to retrieve it from P10 */
-      console.warn(
+      logger.warn(
         'Could not find "PointCoordinatesData" or "DoublePointCoordinatesData" in bulkdata or metadata, attempting to retrieve from P10.',
       )
       const graphicData = await _fetchGraphicDataFromP10({
@@ -277,7 +278,7 @@ async function _fetchGraphicData({
       throw new Error(`Could not find bulkdata of annotation group "${uid}".`)
     } else {
       const progressCallback = (progressEvent) => {
-        console.debug(
+        logger.debug(
           `Loaded ${Math.round((progressEvent.loaded / 1024 / 1024) * 100) / 100} MB from annotation group "${uid}"`,
         )
       }
@@ -285,14 +286,14 @@ async function _fetchGraphicData({
         progressCallback: throttle(progressCallback, 1000),
       }
       if ('PointCoordinatesData' in bulkdataItem) {
-        console.info(`fetch point coordinate data of annotation group "${uid}"`)
+        logger.info(`fetch point coordinate data of annotation group "${uid}"`)
         return await _fetchBulkdata({
           client,
           reference: bulkdataItem.PointCoordinatesData,
           options,
         })
       } else if ('DoublePointCoordinatesData' in bulkdataItem) {
-        console.info(`fetch point coordinate data of annotation group "${uid}"`)
+        logger.info(`fetch point coordinate data of annotation group "${uid}"`)
         return await _fetchBulkdata({
           client,
           reference: bulkdataItem.DoublePointCoordinatesData,
@@ -300,7 +301,7 @@ async function _fetchGraphicData({
         })
       } else {
         /** Attempt to retrieve it from P10 */
-        console.warn(
+        logger.warn(
           'Could not find "PointCoordinatesData" or "DoublePointCoordinatesData" in bulkdata or metadata, attempting to retrieve from P10.',
         )
         const graphicData = await _fetchGraphicDataFromP10({
@@ -353,7 +354,7 @@ async function _fetchGraphicIndex({
       }
     } else {
       if ('LongPrimitivePointIndexList' in bulkdataItem) {
-        console.info(`fetch point index list of annotation group "${uid}"`)
+        logger.info(`fetch point index list of annotation group "${uid}"`)
         return await _fetchBulkdata({
           client,
           reference: bulkdataItem.LongPrimitivePointIndexList,
@@ -361,7 +362,7 @@ async function _fetchGraphicIndex({
       } else {
         if (graphicType === 'POLYGON') {
           /** Attempt to retrieve it from P10 */
-          console.warn(
+          logger.warn(
             'Could not find "LongPrimitivePointIndexList" in bulkdata or metadata, attempting to retrieve from P10.',
           )
           const item = await _fetchAnnotationGroupItemFromP10({
@@ -413,7 +414,7 @@ async function _fetchMeasurementValues({
     if (bulkdataItem == null) {
       throw new Error(`Could not find bulkdata of annotation group "${uid}".`)
     } else if (bulkdataItem.MeasurementsSequence == null) {
-      console.warn(
+      logger.warn(
         `Could not find item #${index + 1} of "MeasurementSequence" ` +
           `in bulkdata of annotation group "${uid}".`,
       )
@@ -429,7 +430,7 @@ async function _fetchMeasurementValues({
       if ('FloatingPointValues' in valuesBulkdataItem) {
         const nameItem = measurementMetadataItem.ConceptNameCodeSequence[0]
         const name = nameItem.CodeMeaning
-        console.info(
+        logger.info(
           `fetch measurement values for measurement #${index} "${name}"`,
         )
         return await _fetchBulkdata({
@@ -476,7 +477,7 @@ async function _fetchMeasurementIndices({
     if (bulkdataItem == null) {
       throw new Error(`Could not find bulkdata of annotation group "${uid}".`)
     } else if (bulkdataItem.MeasurementsSequence == null) {
-      console.warn(
+      logger.warn(
         `Could not find item #${index + 1} of "MeasurementSequence" ` +
           `in bulkdata of annotation group "${uid}".`,
       )
@@ -492,7 +493,7 @@ async function _fetchMeasurementIndices({
       if ('AnnotationIndexList' in valuesBulkdataItem) {
         const nameItem = measurementMetadataItem.ConceptNameCodeSequence[0]
         const name = nameItem.CodeMeaning
-        console.info(
+        logger.info(
           `fetch measurement indices for measurement #${index} "${name}"`,
         )
         return await _fetchBulkdata({
