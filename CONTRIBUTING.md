@@ -40,6 +40,24 @@ const checkValues = (options) => {}
 
 Each function or method docstring shall include the [@param tag](https://jsdoc.app/tags-param.html) and [@returns tag](https://jsdoc.app/tags-returns.html) and they shall specify the type of parameters and return values, respectively.
 
+## Releases
+
+semantic-release publishes the package to npm after the tests pass on `master`.
+Do not bump the version or create a GitHub release by hand.
+
+Pull requests are merged with squash, so the squash commit title decides the release.
+Check the title in the squash-merge dialog before each merge, and edit it if necessary:
+
+| Squash commit title | Release |
+| --- | --- |
+| `fix: ...`, `perf: ...` | patch (`0.52.0` → `0.52.1`) |
+| `feat: ...` | minor (`0.52.0` → `0.53.0`) |
+| any type with a `BREAKING CHANGE:` footer | minor, while the version is `0.x` |
+| `chore:`, `ci:`, `docs:`, `build:`, `test:`, `refactor:`, `style:` | none |
+
+- Use a `BREAKING CHANGE: <description>` footer for a breaking change. A title with `!` (for example `feat!: ...`) does not match the Angular preset: it makes no release, and semantic-release gives no error.
+- Dependabot uses `fix(deps)` for runtime dependencies (patch release) and `chore(deps-dev)` for dev dependencies (no release). Change a lockfile-only update to `chore(deps): ...` if it must not make a release.
+
 ## Local development with Slim
 
 To test DMV changes inside [Slim](https://github.com/ImagingDataCommons/slim) without publishing to npm:
