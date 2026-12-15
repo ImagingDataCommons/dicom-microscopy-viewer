@@ -249,7 +249,7 @@ destroy()
 
 - Levels are ordered from highest to lowest resolution and each is half the size of the previous one (rounded up), as Viv requires. Levels that the DICOM pyramid lacks (e.g. when its levels are 4 times apart) are computed from the next higher resolution level, at most `maxSyntheticLevels` (default 2) in a row. A lowest level of more than 16 tiles is not drawn as Viv's background image.
 - Monochrome images have one channel per optical path. Color images have one channel with interleaved RGB samples (Viv supports 8 bits per sample).
-- Tiles must be square with a power-of-2 size. Edge tiles are cropped to the image, and the pixel spacing is reported as `meta.physicalSizes` (for Viv's scale bar).
+- Tiles must be square, unless the image is a single tile. Edge tiles are cropped to the image, and the pixel spacing is reported as `meta.physicalSizes` (for Viv's scale bar).
 - Tiles that Viv no longer needs are cancelled through its abort signals. Other failures, including tiles requested after `destroy()`, reach Viv's `onTileError`.
 - Decoded tiles are kept in a cache shared by all levels (`cacheSize`, 64 MiB by default, 0 to disable), so computed levels and zooming back do not retrieve the same tiles again. Treat tile data as read-only.
 - `loadDicomWeb()` also takes the reader's `iccProfilesEnabled` (on by default, as in the viewer) and `iccOutputType` options. To use a reader you already have, call `viv.createPixelSources({ reader })`; you then keep owning the reader and destroy it yourself.
