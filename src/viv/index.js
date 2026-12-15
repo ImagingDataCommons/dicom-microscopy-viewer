@@ -151,7 +151,7 @@ const _createPixelSources = ({
  * @returns {Object[]} Viv pixel sources (`PixelSource` interface)
  * @throws {TypeError|RangeError} When an option is invalid
  * @throws {errors.CustomError} When Viv cannot show the image (e.g. tiles that are
- * not square with a power-of-2 size, or 16-bit color)
+ * not square in an image of several tiles, or 16-bit color)
  * @memberof viv
  */
 const createPixelSources = (options) => _createPixelSources(options).sources
