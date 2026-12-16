@@ -401,6 +401,45 @@ const SEGMENT_OVERVIEW_LAYER = 'segmentOverview'
 const MAX_TILES_LOADING = 64
 
 /**
+ * The slide's layers load the tiles one tile beyond the viewport, so that a
+ * pan finds them ready. No such tile is requested while this many tiles are
+ * pending, to keep the connections and decoders free for the tiles in view.
+ */
+const LOOK_AHEAD_MAX_PENDING = 8
+
+/** Default limits of a layer's tile cache; the stricter one applies */
+const TILES_CACHE_MAX_COUNT = 1000
+const TILES_CACHE_MAX_BYTES = 1024 ** 3
+
+/**
+ * A cached tile holds its decoded pixels and their texture: 3 + 4 bytes per
+ * pixel for color, 4 + 4 for monochrome.
+ */
+const TILES_CACHE_BYTES_PER_PIXEL = 8
+
+/**
+ * Number of tiles to cache for a layer, when the application does not set
+ * `tilesCacheSize`: large tiles would otherwise take several gigabytes.
+ *
+ * @param {import('ol/tilegrid/TileGrid').default} tileGrid
+ * @returns {number}
+ */
+export function _getDefaultTilesCacheSize(tileGrid) {
+  const largestTile = Math.max(
+    ...tileGrid.getResolutions().map((_, z) => {
+      const [width, height] = [tileGrid.getTileSize(z)].flat()
+      return width * (height ?? width)
+    }),
+  )
+  return Math.min(
+    TILES_CACHE_MAX_COUNT,
+    Math.ceil(
+      TILES_CACHE_MAX_BYTES / (largestTile * TILES_CACHE_BYTES_PER_PIXEL),
+    ),
+  )
+}
+
+/**
  * Whether a layer holds annotation features for click / hover handling.
  *
  * @param {import('ol/layer/Base').default} layer
@@ -1429,8 +1468,10 @@ class VolumeImageViewer {
    * construction time (affects all viewers and workers). Host apps should
    * prefer {@link setLogLevel} at startup instead.
    * @param {string} [options.logger.level] - DEBUG, LOG, WARN, ERROR, or NONE
-   * @param {number} [options.tilesCacheSize=1000] - Number of tiles that should
-   * be cached to avoid repeated retrieval for the DICOMweb server
+   * @param {number} [options.tilesCacheSize] - Number of tiles that each layer
+   * should cache to avoid repeated retrieval from the DICOMweb server. By
+   * default 1000, or fewer for large tiles so that a layer's cache takes about
+   * 1 GiB at most (128 tiles of 1024 x 1024 pixels)
    * @param {number[]} [options.primaryColor=[255, 234, 0]] - Primary color of
    * the application
    * @param {number[]} [options.highlightColor=[140, 184, 198]] - Color that
@@ -1567,10 +1608,6 @@ class VolumeImageViewer {
     const { preload } = this[_options]
     this[_options].preload =
       preload === true || (Number.isFinite(preload) && preload > 0)
-
-    if (this[_options].tilesCacheSize == null) {
-      this[_options].tilesCacheSize = 1000
-    }
 
     if (this[_options].controls == null) {
       this[_options].controls = []
@@ -1893,7 +1930,10 @@ class VolumeImageViewer {
           style: layerStyle,
           visible: false,
           useInterimTilesOnError: false,
-          cacheSize: this[_options].tilesCacheSize,
+          cacheSize:
+            this[_options].tilesCacheSize ??
+            _getDefaultTilesCacheSize(this[_tileGrid]),
+          lookAhead: LOOK_AHEAD_MAX_PENDING,
         })
         opticalPath.layer.on('precompose', (event) => {
           const gl = event.context
@@ -1994,7 +2034,10 @@ class VolumeImageViewer {
           extent: this[_tileGrid].extent,
           preload: this[_options].preload ? 1 : 0,
           useInterimTilesOnError: false,
-          cacheSize: this[_options].tilesCacheSize,
+          cacheSize:
+            this[_options].tilesCacheSize ??
+            _getDefaultTilesCacheSize(this[_tileGrid]),
+          lookAhead: LOOK_AHEAD_MAX_PENDING,
         })
         layer.on('precompose', (event) => {
           const gl = event.context
@@ -7196,7 +7239,9 @@ class VolumeImageViewer {
           transition: 0,
           style: paletteStyle,
           useInterimTilesOnError: false,
-          cacheSize: this[_options].tilesCacheSize,
+          cacheSize:
+            this[_options].tilesCacheSize ??
+            _getDefaultTilesCacheSize(tileGrid),
           /**
            * Only clamp overlay visibility to matching pyramid levels. For
            * non-matching (fitted) single-level SEGs, min/max zoom map to the
