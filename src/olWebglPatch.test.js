@@ -390,6 +390,8 @@ describe('look-ahead', () => {
     viewHints = [0, 0],
     unloaded = [],
     views = [],
+    tileSize = 100,
+    preload,
   }) {
     const extent = [0, -1000, 1000, 0]
     const source = new DataTileSource({
@@ -400,10 +402,16 @@ describe('look-ahead', () => {
         extent,
         origin: [0, 0],
         resolutions,
-        tileSize: 100,
+        tileSize,
       }),
     })
-    const layer = new TileLayer({ source, extent, cacheSize, lookAhead })
+    const layer = new TileLayer({
+      source,
+      extent,
+      cacheSize,
+      lookAhead,
+      preload,
+    })
     const renderer = layer.getRenderer()
     const viewState = {
       center: [450, -450],
@@ -451,8 +459,18 @@ describe('look-ahead', () => {
       )
     }
     renderer.renderFrame(frameState)
-    const keys = renderer.tileRepresentationCache.getKeys()
-    return { order, cached: keys.map((key) => key.split(',').pop()) }
+    const getCached = () =>
+      renderer.tileRepresentationCache
+        .getKeys()
+        .map((key) => key.split(',').pop())
+    return {
+      order,
+      cached: getCached(),
+      renderAgain: () => {
+        renderer.renderFrame(frameState)
+        return getCached()
+      },
+    }
   }
 
   it('loads only the tiles in view by default', () => {
@@ -517,8 +535,48 @@ describe('look-ahead', () => {
   })
 
   it('loads no tiles around a level a zoom passes', () => {
-    const { order } = renderTiles({ lookAhead: 64, views: [{ resolution: 2 }] })
+    const { order } = renderTiles({
+      lookAhead: 64,
+      views: [
+        { center: [350, -450], resolution: 2 },
+        { center: [450, -450], resolution: 2 },
+      ],
+    })
     expect(order).toEqual(['4/4'])
+  })
+
+  it('loads the tiles ahead of a pan in a tilted viewport', () => {
+    const { order } = renderTiles({
+      size: [60, 60],
+      lookAhead: 64,
+      rotation: Math.PI / 4,
+      views: [{ center: [440, -450] }],
+    })
+    expect(order[0]).toBe('4/4')
+    expect(order).toContain('6/4')
+    expect(order).not.toContain('2/4')
+  })
+
+  it('loads one tile around the viewport when tiles are not square', () => {
+    const { order } = renderTiles({ lookAhead: 64, tileSize: [100, 20] })
+    const rows = order.map((tile) => Number(tile.split('/')[1]))
+    /** Rows 20 to 24 are in view */
+    expect([Math.min(...rows), Math.max(...rows)]).toEqual([19, 25])
+  })
+
+  it('keeps the preloaded tiles at rest when the cache is too small', async () => {
+    /** The preload runs in a timeout after each frame */
+    const preloaded = () => new Promise((resolve) => setTimeout(resolve, 0))
+    const { renderAgain } = renderTiles({
+      lookAhead: 64,
+      cacheSize: 2,
+      resolutions: [4, 2, 1],
+      preload: 1,
+    })
+    for (let frame = 0; frame < 3; ++frame) {
+      await preloaded()
+      expect(renderAgain()).toContain('1/2/2')
+    }
   })
 
   it('neither queues nor caches tiles over the limit', () => {

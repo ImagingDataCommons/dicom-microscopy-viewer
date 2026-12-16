@@ -226,9 +226,10 @@ function _createLikeDataTileSource(source, loader, onTileLoadError) {
  * on screen. Setting the source on its layer would drop them and leave the
  * viewport blank until the new tiles load. Instead the new source gets its
  * own layer directly above the current one; its tiles cover the old ones as
- * they arrive. The old layer loads no more tiles ahead, and is removed at the
- * map's next `rendercomplete`: when no tile of any layer is queued or loading,
- * those the other layers load ahead included.
+ * they arrive. The old layer loads no more tiles ahead, and is removed once a
+ * frame draws all tiles in view from the new source, or the new layer is
+ * hidden. The map's next `rendercomplete` removes it in any other case, such
+ * as a tile that fails to load.
  *
  * @param {import('ol/Map').default} map - Map showing the layer
  * @param {Object} item - Optical path whose `layer` gets the source; needs
@@ -256,17 +257,28 @@ export function _replaceSourceKeepingTiles(map, item, source, isCleanedUp) {
   item.layer = layer
   previousLayer.set('lookAhead', 0)
 
-  map.once('rendercomplete', () => {
+  const events = ['postrender', 'rendercomplete']
+  const removePreviousLayer = (event) => {
     if (isCleanedUp()) {
+      map.un(events, removePreviousLayer)
       return
     }
+    if (
+      event.type === 'postrender' &&
+      layer.getVisible() &&
+      !(layer.hasRenderer() && layer.getRenderer().renderComplete)
+    ) {
+      return
+    }
+    map.un(events, removePreviousLayer)
     layers.remove(previousLayer)
     previousLayer.dispose()
     /** The overview may still draw from the previous source */
     if (item.overviewLayer?.getSource() !== previousSource) {
       disposeDetachedSource(previousSource)
     }
-  })
+  }
+  map.on(events, removePreviousLayer)
   map.render()
 }
 

@@ -30,6 +30,11 @@ function fakeLayer(source) {
     },
     set: jest.fn(),
     dispose: jest.fn(),
+    renderer: { renderComplete: false },
+    hasRenderer: () => true,
+    getRenderer() {
+      return this.renderer
+    },
   }
 }
 
@@ -38,23 +43,20 @@ function fakeSource() {
 }
 
 function fakeMap(layers) {
-  const listeners = {}
+  const listeners = new Set()
   return {
     getLayers: () => layers,
-    once: (type, listener) => {
-      listeners[type] = [...(listeners[type] ?? []), listener]
-    },
+    on: (types, listener) => listeners.add(listener),
+    un: (types, listener) => listeners.delete(listener),
     render: jest.fn(),
     emit: (type) => {
-      const pending = listeners[type] ?? []
-      listeners[type] = []
-      for (const listener of pending) listener()
+      for (const listener of [...listeners]) listener({ type })
     },
   }
 }
 
 describe('_replaceSourceKeepingTiles', () => {
-  it('draws the new source above the old one until the map has rendered it', () => {
+  it('draws the new source above the old one until all its tiles in view are drawn', () => {
     const oldSource = fakeSource()
     const oldLayer = fakeLayer(oldSource)
     const annotations = fakeLayer(fakeSource())
@@ -75,14 +77,28 @@ describe('_replaceSourceKeepingTiles', () => {
     expect(layers.getArray()).toEqual([oldLayer, newLayer, annotations])
     expect(oldLayer.setSource).not.toHaveBeenCalled()
     expect(oldLayer.set).toHaveBeenCalledWith('lookAhead', 0)
-    expect(newLayer.set).not.toHaveBeenCalled()
+
+    map.emit('postrender')
     expect(oldSource.dispose).not.toHaveBeenCalled()
 
-    map.emit('rendercomplete')
+    newLayer.renderer.renderComplete = true
+    map.emit('postrender')
 
     expect(layers.getArray()).toEqual([newLayer, annotations])
     expect(oldLayer.dispose).toHaveBeenCalled()
     expect(oldSource.dispose).toHaveBeenCalled()
+  })
+
+  it('removes the old layer of a hidden optical path after one frame', () => {
+    const oldLayer = fakeLayer(fakeSource())
+    oldLayer.visible = false
+    const map = fakeMap(new Collection([oldLayer]))
+    const item = { layer: oldLayer, createLayer: (source) => fakeLayer(source) }
+
+    _replaceSourceKeepingTiles(map, item, fakeSource(), () => false)
+    map.emit('postrender')
+
+    expect(oldLayer.dispose).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the old source while the overview still draws from it', () => {
