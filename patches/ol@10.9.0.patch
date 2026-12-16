@@ -148,7 +148,7 @@ index e77e00c608e940650c44a70c5b4eda5d05155542..d0dd737c012d70202a9463882d56d2a9
        helper.deleteBuffer(this.indices_);
      }
 diff --git a/renderer/webgl/TileLayerBase.js b/renderer/webgl/TileLayerBase.js
-index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..cc31ebdcc0f95bc0b0dfd7caf0d207eb359dcc45 100644
+index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..16f68b38d57ed02a00ead32efaa3b3d58586ecff 100644
 --- a/renderer/webgl/TileLayerBase.js
 +++ b/renderer/webgl/TileLayerBase.js
 @@ -4,7 +4,12 @@
@@ -165,7 +165,7 @@ index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..cc31ebdcc0f95bc0b0dfd7caf0d207eb
  import {equivalent, fromUserExtent} from '../../proj.js';
  import {toSize} from '../../size.js';
  import LRUCache from '../../structs/LRUCache.js';
-@@ -232,6 +237,13 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
+@@ -232,6 +237,20 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
       * @type {import("../../structs/LRUCache.js").default<import("../../Tile.js").default>|null}
       */
      this.sourceTileCache_ = null;
@@ -176,10 +176,17 @@ index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..cc31ebdcc0f95bc0b0dfd7caf0d207eb
 +     * @type {import("../../View.js").State|null}
 +     */
 +    this.lookAheadView_ = null;
++
++    /**
++     * Recent movement of the view, for the direction of the look-ahead.
++     * @private
++     * @type {import("../../coordinate.js").Coordinate}
++     */
++    this.lookAheadPan_ = [0, 0];
    }
  
    /**
-@@ -286,6 +298,8 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
+@@ -286,6 +305,8 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
     * @param {number} initialZ The zoom level.
     * @param {TileRepresentationLookup} tileRepresentationLookup The zoom level.
     * @param {number} preload Number of additional levels to load.
@@ -188,7 +195,7 @@ index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..cc31ebdcc0f95bc0b0dfd7caf0d207eb
     */
    enqueueTiles(
      frameState,
-@@ -293,6 +307,7 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
+@@ -293,6 +314,7 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
      initialZ,
      tileRepresentationLookup,
      preload,
@@ -196,7 +203,7 @@ index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..cc31ebdcc0f95bc0b0dfd7caf0d207eb
    ) {
      const viewState = frameState.viewState;
      const tileLayer = this.getLayer();
-@@ -412,8 +427,12 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
+@@ -412,8 +434,12 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
            wantedTiles[tileQueueKey] = true;
  
            if (tile.getState() === TileState.IDLE) {
@@ -211,15 +218,15 @@ index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..cc31ebdcc0f95bc0b0dfd7caf0d207eb
                  tile,
                  tileSourceKey,
                  tileGrid.getTileCoordCenter(tileCoord),
-@@ -426,6 +445,63 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
+@@ -426,6 +452,87 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
      }
    }
  
 +  /**
-+   * Load the tiles of the rendered level that are up to one tile outside the
-+   * viewport, so a pan finds them ready. The tiles in view are queued first.
-+   * During a pan only the tiles ahead of it load: those on the other sides
-+   * would take the decoders' time from them.
++   * Load tiles of the rendered level outside the viewport, so a pan finds them
++   * ready: first up to a viewport ahead in the direction of the pan, nearest
++   * first, then, with the view at rest, one tile on all sides. The direction
++   * outlasts the pan, for pans made of several drags.
 +   * @param {import("../../Map.js").FrameState} frameState Frame state.
 +   * @param {number} z The rendered zoom level.
 +   * @param {number} maxPending See enqueueTiles.
@@ -227,55 +234,79 @@ index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..cc31ebdcc0f95bc0b0dfd7caf0d207eb
 +   */
 +  enqueueLookAheadTiles(frameState, z, maxPending) {
 +    const viewState = frameState.viewState;
++    const {center, resolution, rotation} = viewState;
 +    const tileGrid = this.getLayer()
 +      .getRenderSource()
 +      .getTileGridForProjection(viewState.projection);
 +    const tileSize = toSize(tileGrid.getTileSize(z));
 +    const margin =
 +      Math.max(tileSize[0], tileSize[1]) * tileGrid.getResolution(z);
-+    const resolution = viewState.resolution;
++    const reach = Math.max(
++      margin,
++      Math.max(frameState.size[0], frameState.size[1]) * resolution,
++    );
++
 +    const previous = this.lookAheadView_;
 +    this.lookAheadView_ = viewState;
-+    let center = viewState.center;
-+    let size = frameState.size;
-+    const dx = previous ? center[0] - previous.center[0] : 0;
-+    const dy = previous ? center[1] - previous.center[1] : 0;
-+    const step = Math.max(Math.abs(dx), Math.abs(dy));
-+    if (step > 0 && previous.resolution === resolution) {
-+      center = [
-+        center[0] + (dx / step) * margin,
-+        center[1] + (dy / step) * margin,
-+      ];
-+    } else {
-+      size = size.map((value) => value + (2 * margin) / resolution);
++    const pan = this.lookAheadPan_;
++    let atRest = true;
++    if (previous && previous.resolution === resolution) {
++      const dx = center[0] - previous.center[0];
++      const dy = center[1] - previous.center[1];
++      const distance = Math.hypot(dx, dy);
++      atRest = distance === 0;
++      /**
++       * Earlier movement fades with the distance moved since, so the hand's
++       * small move back on releasing the button does not turn the direction.
++       */
++      const keep = Math.exp((-8 * distance) / reach);
++      pan[0] = pan[0] * keep + dx;
++      pan[1] = pan[1] * keep + dy;
 +    }
-+    const extent = getForViewAndSize(
-+      center,
-+      resolution,
-+      viewState.rotation,
-+      size,
-+    );
++
 +    /** Not the lookup of the frame: these tiles are not drawn */
 +    const lookup = newTileRepresentationLookup();
-+    this.enqueueTiles(
-+      /** Also moves the rotated viewport that filters the tiles */
-+      Object.assign({}, frameState, {
-+        size,
-+        viewState: Object.assign({}, viewState, {center}),
-+      }),
-+      getRenderExtent(frameState, extent),
-+      z,
-+      lookup,
-+      0,
-+      maxPending,
-+    );
++    const enqueue = (center, size) =>
++      this.enqueueTiles(
++        /** Also moves the rotated viewport that filters the tiles */
++        Object.assign({}, frameState, {
++          size,
++          viewState: Object.assign({}, viewState, {center}),
++        }),
++        getRenderExtent(
++          frameState,
++          getForViewAndSize(center, resolution, rotation, size),
++        ),
++        z,
++        lookup,
++        0,
++        maxPending,
++      );
++
++    const length = Math.hypot(pan[0], pan[1]);
++    if (length > 0) {
++      const steps = Math.min(3, Math.ceil(reach / margin));
++      for (let i = 1; i <= steps; ++i) {
++        const shift = (reach * i) / (steps * length);
++        enqueue(
++          [center[0] + pan[0] * shift, center[1] + pan[1] * shift],
++          frameState.size,
++        );
++      }
++    }
++    if (atRest) {
++      enqueue(
++        center,
++        frameState.size.map((value) => value + (2 * margin) / resolution),
++      );
++    }
 +    return lookup.tileIds.size;
 +  }
 +
    /**
     * @param {import("../../Map.js").FrameState} frameState Frame state.
     * @param {boolean} tilesWithAlpha True if at least one of the rendered tiles has alpha
-@@ -601,6 +677,13 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
+@@ -601,6 +708,13 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
      this.enqueueTiles(frameState, extent, z, tileRepresentationLookup, 0);
      if (preload > 0) {
        setTimeout(() => {
@@ -289,7 +320,7 @@ index eb1fa3c8b589c9de5e19e1afc05fd8c61d01b2b3..cc31ebdcc0f95bc0b0dfd7caf0d207eb
          this.enqueueTiles(
            frameState,
            extent,
-@@ -751,7 +834,19 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
+@@ -751,7 +865,19 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
      const canvas = this.helper.getCanvas();
  
      const tileRepresentationCache = this.tileRepresentationCache;

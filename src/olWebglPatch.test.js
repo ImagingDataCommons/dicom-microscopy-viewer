@@ -382,7 +382,7 @@ describe('look-ahead', () => {
     cacheSize,
     rotation = 0,
     loaded = [],
-    panFrom,
+    centers = [],
   }) {
     const extent = [0, -1000, 1000, 0]
     const source = new DataTileSource({
@@ -433,8 +433,13 @@ describe('look-ahead', () => {
     for (const key of loaded) {
       renderer.tileRepresentationCache.set(key, { tile: {} })
     }
-    if (panFrom) {
-      renderer.lookAheadView_ = { ...viewState, center: panFrom }
+    /** Earlier frames of a pan; they look ahead, but queue nothing */
+    for (const center of centers) {
+      renderer.enqueueLookAheadTiles(
+        { ...frameState, viewState: { ...viewState, center } },
+        0,
+        0,
+      )
     }
     renderer.renderFrame(frameState)
     const cache = renderer.tileRepresentationCache
@@ -462,11 +467,30 @@ describe('look-ahead', () => {
       const { order } = renderTiles({
         lookAhead: 64,
         rotation,
-        panFrom: [440, -450],
+        centers: [[440, -450]],
       })
       expect(order).toEqual(['4/4', '5/4'])
     },
   )
+
+  it('starts with the tiles ahead of the last pan when at rest', () => {
+    const { order } = renderTiles({
+      lookAhead: 64,
+      centers: [
+        [420, -450],
+        [450, -450],
+      ],
+    })
+    expect(order.slice(0, 2)).toEqual(['4/4', '5/4'])
+    expect(order).toHaveLength(9)
+  })
+
+  it('keeps the direction through a small move back, not a reversal', () => {
+    const next = (...centers) =>
+      renderTiles({ lookAhead: 64, centers }).order[1]
+    expect(next([400, -450], [453, -450])).toBe('5/4')
+    expect(next([400, -450], [490, -450])).toBe('3/4')
+  })
 
   it('stops at the limit of pending tiles', () => {
     expect(renderTiles({ lookAhead: 4 }).order).toHaveLength(4)

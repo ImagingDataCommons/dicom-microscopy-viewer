@@ -401,9 +401,10 @@ const SEGMENT_OVERVIEW_LAYER = 'segmentOverview'
 const MAX_TILES_LOADING = 64
 
 /**
- * The slide's layers load the tiles one tile beyond the viewport, so that a
- * pan finds them ready. No such tile is requested while this many tiles are
- * pending, to keep the connections and decoders free for the tiles in view.
+ * The slide's layers load tiles outside the viewport, those ahead of the last
+ * pan first, so that a pan finds them ready. No such tile is requested while
+ * this many tiles are pending, to keep the connections and decoders free for
+ * the tiles in view.
  */
 const LOOK_AHEAD_MAX_PENDING = 8
 
