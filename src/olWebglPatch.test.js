@@ -21,6 +21,10 @@ import { getForViewAndSize } from 'ol/extent.js'
 import { get as getProjection } from 'ol/proj.js'
 import WebGLHelper from 'ol/webgl/Helper.js'
 import { getExtentScissor } from 'ol/renderer/webgl/TileLayer.js'
+import {
+  getCacheKey,
+  newTileRepresentationLookup,
+} from 'ol/renderer/webgl/TileLayerBase.js'
 import ContextEventType from 'ol/webgl/ContextEventType.js'
 import {
   create as createTransform,
@@ -376,13 +380,16 @@ describe('shared programs', () => {
 })
 
 describe('look-ahead', () => {
-  /** A 10 x 10 grid of 100 px tiles; tile 4/4 alone is in view */
+  /** A 10 x 10 grid of 100 px tiles; by default tile 4/4 alone is in view */
   function renderTiles({
     lookAhead,
     cacheSize,
+    size = [80, 80],
     rotation = 0,
-    loaded = [],
-    centers = [],
+    resolutions = [1],
+    viewHints = [0, 0],
+    unloaded = [],
+    views = [],
   }) {
     const extent = [0, -1000, 1000, 0]
     const source = new DataTileSource({
@@ -392,7 +399,7 @@ describe('look-ahead', () => {
       tileGrid: new TileGrid({
         extent,
         origin: [0, 0],
-        resolutions: [1],
+        resolutions,
         tileSize: 100,
       }),
     })
@@ -404,7 +411,6 @@ describe('look-ahead', () => {
       rotation,
       projection: source.getProjection(),
     }
-    const size = [80, 80]
     let frameState
     const tileQueue = new TileQueue(
       (...args) => getTilePriority(frameState, ...args),
@@ -417,7 +423,7 @@ describe('look-ahead', () => {
       tileQueue,
       wantedTiles: {},
       usedTiles: {},
-      viewHints: [0, 0],
+      viewHints,
       time: 0,
       index: 0,
       layerStatesArray: [{ layer, extent, opacity: 1 }],
@@ -430,20 +436,23 @@ describe('look-ahead', () => {
       return enqueue(element)
     }
     renderer.prepareFrame(frameState)
-    for (const key of loaded) {
-      renderer.tileRepresentationCache.set(key, { tile: {} })
+    for (const tileCoord of unloaded) {
+      renderer.tileRepresentationCache.set(getCacheKey(source, tileCoord), {
+        tile: {},
+      })
     }
     /** Earlier frames of a pan; they look ahead, but queue nothing */
-    for (const center of centers) {
+    for (const view of views) {
       renderer.enqueueLookAheadTiles(
-        { ...frameState, viewState: { ...viewState, center } },
+        { ...frameState, viewState: { ...viewState, ...view } },
         0,
         0,
+        newTileRepresentationLookup(),
       )
     }
     renderer.renderFrame(frameState)
-    const cache = renderer.tileRepresentationCache
-    return { order, cachedKeys: cache.getKeys() }
+    const keys = renderer.tileRepresentationCache.getKeys()
+    return { order, cached: keys.map((key) => key.split(',').pop()) }
   }
 
   it('loads only the tiles in view by default', () => {
@@ -467,7 +476,7 @@ describe('look-ahead', () => {
       const { order } = renderTiles({
         lookAhead: 64,
         rotation,
-        centers: [[440, -450]],
+        views: [{ center: [440, -450] }],
       })
       expect(order).toEqual(['4/4', '5/4'])
     },
@@ -476,34 +485,74 @@ describe('look-ahead', () => {
   it('starts with the tiles ahead of the last pan when at rest', () => {
     const { order } = renderTiles({
       lookAhead: 64,
-      centers: [
-        [420, -450],
-        [450, -450],
-      ],
+      views: [{ center: [420, -450] }, { center: [450, -450] }],
     })
     expect(order.slice(0, 2)).toEqual(['4/4', '5/4'])
     expect(order).toHaveLength(9)
   })
 
   it('keeps the direction through a small move back, not a reversal', () => {
-    const next = (...centers) =>
-      renderTiles({ lookAhead: 64, centers }).order[1]
-    expect(next([400, -450], [453, -450])).toBe('5/4')
-    expect(next([400, -450], [490, -450])).toBe('3/4')
+    const next = (...xs) =>
+      renderTiles({
+        lookAhead: 64,
+        views: xs.map((x) => ({ center: [x, -450] })),
+      }).order[1]
+    expect(next(400, 453)).toBe('5/4')
+    expect(next(400, 490)).toBe('3/4')
   })
 
-  it('stops at the limit of pending tiles', () => {
-    expect(renderTiles({ lookAhead: 4 }).order).toHaveLength(4)
+  it.each([
+    ['right', [440, -450], ['7/4', '8/4']],
+    ['left', [460, -450], ['1/4', '0/4']],
+    ['down', [450, -440], ['2/5', '3/5', '4/5', '5/5', '6/5', '2/6']],
+    ['up', [450, -460], ['2/3', '3/3', '4/3', '5/3', '6/3', '2/2']],
+  ])('loads the nearest tiles first on a pan %s', (_, center, ahead) => {
+    /** Tiles 2/4 to 6/4 are in view */
+    const { order } = renderTiles({
+      size: [480, 80],
+      lookAhead: 5 + ahead.length,
+      views: [{ center }],
+    })
+    expect(order.slice(5)).toEqual(ahead)
+  })
+
+  it('loads no tiles around a level a zoom passes', () => {
+    const { order } = renderTiles({ lookAhead: 64, views: [{ resolution: 2 }] })
+    expect(order).toEqual(['4/4'])
+  })
+
+  it('neither queues nor caches tiles over the limit', () => {
+    const { order, cached } = renderTiles({ lookAhead: 5 })
+    expect(order).toHaveLength(5)
+    expect(cached).toHaveLength(5)
+  })
+
+  it('leaves slots for the tiles in view during an interaction', () => {
+    const { order } = renderTiles({ lookAhead: 64, viewHints: [0, 1] })
+    expect(order).toHaveLength(4)
   })
 
   it('never evicts the tiles a frame needs, and evicts the others', () => {
-    const { cachedKeys } = renderTiles({
+    const { cached } = renderTiles({
       lookAhead: 64,
       cacheSize: 2,
-      loaded: ['old-1', 'old-2'],
+      unloaded: [
+        [0, 0, 0],
+        [0, 9, 9],
+      ],
     })
-    expect(cachedKeys.length).toBeGreaterThanOrEqual(9)
-    expect(cachedKeys).not.toContain('old-1')
+    expect(cached).toHaveLength(9)
+    expect(cached).toContain('0/4/4')
+    expect(cached).not.toContain('0/0/0')
+  })
+
+  it('evicts an unloaded tile of another level before those in view', () => {
+    const { cached } = renderTiles({
+      cacheSize: 1,
+      resolutions: [2, 1],
+      unloaded: [[0, 2, 2]],
+    })
+    expect(cached).toEqual(['1/4/4'])
   })
 })
 

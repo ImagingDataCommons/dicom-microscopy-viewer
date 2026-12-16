@@ -422,10 +422,10 @@ describe('VolumeImageViewer preload option', () => {
 })
 
 describe('VolumeImageViewer tile cache', () => {
-  const { _getDefaultTilesCacheSize } = require('./viewer.js')
+  const { _getTilesCacheSize } = require('./viewer.js')
   const TileGrid = require('ol/tilegrid/TileGrid').default
   const cacheSizeFor = (...tileSizes) =>
-    _getDefaultTilesCacheSize(
+    _getTilesCacheSize(
       new TileGrid({
         origin: [0, 0],
         resolutions: tileSizes.map((_, i) => 2 ** (tileSizes.length - 1 - i)),
@@ -433,10 +433,10 @@ describe('VolumeImageViewer tile cache', () => {
       }),
     )
 
-  it('caches fewer large tiles, by the largest of all levels', () => {
+  it('caches fewer large tiles, by those of the finest level', () => {
     expect(cacheSizeFor([240, 240])).toBe(1000)
     expect(cacheSizeFor([512, 512])).toBe(512)
-    expect(cacheSizeFor([240, 240], [1024, 1024])).toBe(128)
+    expect(cacheSizeFor([1024, 1024], [240, 240])).toBe(1000)
     expect(cacheSizeFor(1024)).toBe(128)
   })
 

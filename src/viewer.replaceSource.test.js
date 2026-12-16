@@ -28,6 +28,7 @@ function fakeLayer(source) {
     setOpacity(opacity) {
       this.opacity = opacity
     },
+    set: jest.fn(),
     dispose: jest.fn(),
   }
 }
@@ -73,6 +74,8 @@ describe('_replaceSourceKeepingTiles', () => {
     expect(newLayer.getOpacity()).toBe(0.5)
     expect(layers.getArray()).toEqual([oldLayer, newLayer, annotations])
     expect(oldLayer.setSource).not.toHaveBeenCalled()
+    expect(oldLayer.set).toHaveBeenCalledWith('lookAhead', 0)
+    expect(newLayer.set).not.toHaveBeenCalled()
     expect(oldSource.dispose).not.toHaveBeenCalled()
 
     map.emit('rendercomplete')

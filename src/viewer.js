@@ -27,6 +27,7 @@ import OlMap from 'ol/Map'
 import { unByKey } from 'ol/Observable'
 import Overlay from 'ol/Overlay'
 import Projection from 'ol/proj/Projection'
+import { toSize } from 'ol/size'
 import Cluster from 'ol/source/Cluster'
 import DataTileSource from 'ol/source/DataTile'
 import Static from 'ol/source/ImageStatic'
@@ -225,8 +226,9 @@ function _createLikeDataTileSource(source, loader, onTileLoadError) {
  * on screen. Setting the source on its layer would drop them and leave the
  * viewport blank until the new tiles load. Instead the new source gets its
  * own layer directly above the current one; its tiles cover the old ones as
- * they arrive, and the old layer is removed once the map has rendered every
- * tile in view.
+ * they arrive. The old layer loads no more tiles ahead, and is removed at the
+ * map's next `rendercomplete`: when no tile of any layer is queued or loading,
+ * those the other layers load ahead included.
  *
  * @param {import('ol/Map').default} map - Map showing the layer
  * @param {Object} item - Optical path whose `layer` gets the source; needs
@@ -252,6 +254,7 @@ export function _replaceSourceKeepingTiles(map, item, source, isCleanedUp) {
   layer.setOpacity(previousLayer.getOpacity())
   layers.insertAt(index + 1, layer)
   item.layer = layer
+  previousLayer.set('lookAhead', 0)
 
   map.once('rendercomplete', () => {
     if (isCleanedUp()) {
@@ -408,7 +411,10 @@ const MAX_TILES_LOADING = 64
  */
 const LOOK_AHEAD_MAX_PENDING = 8
 
-/** Default limits of a layer's tile cache; the stricter one applies */
+/**
+ * Default limits of a layer's tile cache; the stricter one applies. The tiles
+ * one frame needs always stay cached, so a large view can exceed the limit.
+ */
 const TILES_CACHE_MAX_COUNT = 1000
 const TILES_CACHE_MAX_BYTES = 1024 ** 3
 
@@ -419,24 +425,24 @@ const TILES_CACHE_MAX_BYTES = 1024 ** 3
 const TILES_CACHE_BYTES_PER_PIXEL = 8
 
 /**
- * Number of tiles to cache for a layer, when the application does not set
- * `tilesCacheSize`: large tiles would otherwise take several gigabytes.
+ * Number of tiles to cache for a layer. By default fewer for large tiles, which
+ * would otherwise take several gigabytes. The finest level decides: a coarse
+ * one can be a single large frame, such as a thumbnail.
  *
  * @param {import('ol/tilegrid/TileGrid').default} tileGrid
+ * @param {number} [tilesCacheSize] - Number the application set
  * @returns {number}
  */
-export function _getDefaultTilesCacheSize(tileGrid) {
-  const largestTile = Math.max(
-    ...tileGrid.getResolutions().map((_, z) => {
-      const [width, height] = [tileGrid.getTileSize(z)].flat()
-      return width * (height ?? width)
-    }),
-  )
-  return Math.min(
-    TILES_CACHE_MAX_COUNT,
-    Math.ceil(
-      TILES_CACHE_MAX_BYTES / (largestTile * TILES_CACHE_BYTES_PER_PIXEL),
-    ),
+export function _getTilesCacheSize(tileGrid, tilesCacheSize) {
+  const [width, height] = toSize(tileGrid.getTileSize(tileGrid.getMaxZoom()))
+  return (
+    tilesCacheSize ??
+    Math.min(
+      TILES_CACHE_MAX_COUNT,
+      Math.ceil(
+        TILES_CACHE_MAX_BYTES / (width * height * TILES_CACHE_BYTES_PER_PIXEL),
+      ),
+    )
   )
 }
 
@@ -1472,7 +1478,8 @@ class VolumeImageViewer {
    * @param {number} [options.tilesCacheSize] - Number of tiles that each layer
    * should cache to avoid repeated retrieval from the DICOMweb server. By
    * default 1000, or fewer for large tiles so that a layer's cache takes about
-   * 1 GiB at most (128 tiles of 1024 x 1024 pixels)
+   * 1 GiB (128 tiles of 1024 x 1024 pixels). A cache exceeds this number, set or
+   * default, while the view and the tiles loaded ahead of it need more tiles
    * @param {number[]} [options.primaryColor=[255, 234, 0]] - Primary color of
    * the application
    * @param {number[]} [options.highlightColor=[140, 184, 198]] - Color that
@@ -1931,9 +1938,10 @@ class VolumeImageViewer {
           style: layerStyle,
           visible: false,
           useInterimTilesOnError: false,
-          cacheSize:
-            this[_options].tilesCacheSize ??
-            _getDefaultTilesCacheSize(this[_tileGrid]),
+          cacheSize: _getTilesCacheSize(
+            this[_tileGrid],
+            this[_options].tilesCacheSize,
+          ),
           lookAhead: LOOK_AHEAD_MAX_PENDING,
         })
         opticalPath.layer.on('precompose', (event) => {
@@ -2035,9 +2043,10 @@ class VolumeImageViewer {
           extent: this[_tileGrid].extent,
           preload: this[_options].preload ? 1 : 0,
           useInterimTilesOnError: false,
-          cacheSize:
-            this[_options].tilesCacheSize ??
-            _getDefaultTilesCacheSize(this[_tileGrid]),
+          cacheSize: _getTilesCacheSize(
+            this[_tileGrid],
+            this[_options].tilesCacheSize,
+          ),
           lookAhead: LOOK_AHEAD_MAX_PENDING,
         })
         layer.on('precompose', (event) => {
@@ -7240,9 +7249,10 @@ class VolumeImageViewer {
           transition: 0,
           style: paletteStyle,
           useInterimTilesOnError: false,
-          cacheSize:
-            this[_options].tilesCacheSize ??
-            _getDefaultTilesCacheSize(tileGrid),
+          cacheSize: _getTilesCacheSize(
+            tileGrid,
+            this[_options].tilesCacheSize,
+          ),
           /**
            * Only clamp overlay visibility to matching pyramid levels. For
            * non-matching (fitted) single-level SEGs, min/max zoom map to the
