@@ -3,9 +3,16 @@
  * (patches/ol@10.9.0.patch): each tile layer clears and composes only the
  * part of the canvas its extent covers, helpers drawing to one canvas share
  * one offscreen render target, tile layers with the same shaders share one
- * linked program, and a layer with the `lookAhead` property loads the tiles
- * next to the viewport.
+ * linked program, a layer with the `lookAhead` property loads the tiles next
+ * to the viewport, and feature lookups skip layers disposed since the last
+ * frame.
  */
+import Feature from 'ol/Feature.js'
+import OlMap from 'ol/Map.js'
+import View from 'ol/View.js'
+import Point from 'ol/geom/Point.js'
+import VectorLayer from 'ol/layer/Vector.js'
+import VectorSource from 'ol/source/Vector.js'
 import TileLayer from 'ol/layer/WebGLTile.js'
 import DataTileSource from 'ol/source/DataTile.js'
 import TileGrid from 'ol/tilegrid/TileGrid.js'
@@ -473,5 +480,40 @@ describe('look-ahead', () => {
     })
     expect(cachedKeys.length).toBeGreaterThanOrEqual(9)
     expect(cachedKeys).not.toContain('old-1')
+  })
+})
+
+/** jsdom has none; an OpenLayers map creates one */
+window.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+describe('feature lookup', () => {
+  it('skips a layer removed and disposed since the last frame', () => {
+    const createLayer = () =>
+      new VectorLayer({
+        source: new VectorSource({ features: [new Feature(new Point([0, 0]))] }),
+      })
+    const removed = createLayer()
+    const map = new OlMap({
+      target: document.createElement('div'),
+      layers: [createLayer(), removed],
+      view: new View({ center: [0, 0], resolution: 1 }),
+    })
+    map.setSize([100, 100])
+    /** As left by the last frame; jsdom draws none */
+    map.frameState_ = {
+      layerStatesArray: map.getLayerGroup().getLayerStatesArray(),
+      viewState: map.getView().getState(),
+      pixelToCoordinateTransform: createTransform(),
+    }
+
+    map.removeLayer(removed)
+    removed.dispose()
+
+    expect(() => map.getFeaturesAtPixel([50, 50])).not.toThrow()
+    map.setTarget(undefined)
   })
 })

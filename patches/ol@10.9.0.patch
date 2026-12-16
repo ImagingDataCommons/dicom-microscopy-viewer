@@ -1,3 +1,29 @@
+diff --git a/Map.js b/Map.js
+index 289b603d4358d40c525540a86ba9d5330718831f..9b28401c457e14c03684804334ad7be9e34bc4ea 100644
+--- a/Map.js
++++ b/Map.js
+@@ -1524,7 +1524,7 @@ class Map extends BaseObject {
+     const layerStates = this.frameState_.layerStatesArray;
+     for (let i = 0, ii = layerStates.length; i < ii; ++i) {
+       const layer = layerStates[i].layer;
+-      if (layer.hasRenderer()) {
++      if (layer && layer.hasRenderer()) {
+         layer.getRenderer().handleFontsChanged();
+       }
+     }
+diff --git a/renderer/Map.js b/renderer/Map.js
+index d1864c3ecd5365e09ab84de75daeded150fd1f42..90433a4d4409df114010d6b82b33c6b5b7a0e058 100644
+--- a/renderer/Map.js
++++ b/renderer/Map.js
+@@ -128,6 +128,8 @@ class MapRenderer extends Disposable {
+         const layerState = layerStates[j];
+         const layer = layerState.layer;
+         if (
++          /** Null once the layer is disposed, until the next frame */
++          layer &&
+           layer.hasRenderer() &&
+           inView(layerState, viewState) &&
+           layerFilter.call(thisArg2, layer)
 diff --git a/renderer/webgl/TileLayer.js b/renderer/webgl/TileLayer.js
 index e77e00c608e940650c44a70c5b4eda5d05155542..d0dd737c012d70202a9463882d56d2a934e58d82 100644
 --- a/renderer/webgl/TileLayer.js
