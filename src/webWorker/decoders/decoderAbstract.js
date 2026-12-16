@@ -24,8 +24,7 @@ export default class Decoder {
     this.decoder.decode()
 
     return {
-      /** Copy: some codecs return a view of WASM memory, which is not transferable */
-      frameBuffer: this.decoder.getDecodedBuffer().slice(),
+      frameBuffer: this.decoder.getDecodedBuffer(),
       frameInfo: this.decoder.getFrameInfo(),
     }
   }
