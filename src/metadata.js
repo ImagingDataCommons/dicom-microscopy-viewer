@@ -237,17 +237,14 @@ function getFrameMapping(metadata) {
       } else {
         let channelIdentifier
         if (numberOfOpticalPaths === 1) {
-          try {
-            channelIdentifier = String(
-              sharedFuncGroups[0].OpticalPathIdentificationSequence[0]
-                .OpticalPathIdentifier,
-            )
-          } catch {
-            channelIdentifier = String(
-              perframeFuncGroups[j].OpticalPathIdentificationSequence[0]
-                .OpticalPathIdentifier,
-            )
-          }
+          /** Tiles are looked up by the identifier in the Optical Path Sequence */
+          const opticalPath =
+            metadata.OpticalPathSequence.length === 1
+              ? metadata.OpticalPathSequence[0]
+              : (sharedFuncGroups?.[0]
+                  ?.OpticalPathIdentificationSequence?.[0] ??
+                perframeFuncGroups[j].OpticalPathIdentificationSequence[0])
+          channelIdentifier = String(opticalPath.OpticalPathIdentifier)
         } else if (numberOfOpticalPaths > 1) {
           channelIdentifier = String(
             perframeFuncGroups[j].OpticalPathIdentificationSequence[0]
@@ -376,6 +373,14 @@ function formatMetadata(metadata) {
   }
   if (!('NumberOfFrames' in dataset) && dataset.Modality === 'SM') {
     dataset.NumberOfFrames = 1
+  }
+  // The Optical Path Sequence is required, but some converters omit it. An
+  // image without it has a single optical path.
+  if (
+    dataset.SOPClassUID === SOPClassUIDs.VL_WHOLE_SLIDE_MICROSCOPY_IMAGE &&
+    !dataset.OpticalPathSequence?.length
+  ) {
+    dataset.OpticalPathSequence = [{ OpticalPathIdentifier: '1' }]
   }
 
   return { dataset, bulkdataReferences }

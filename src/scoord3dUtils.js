@@ -148,8 +148,10 @@ function coordinateWithOffset(feature, offset = 70) {
  * @private
  */
 function getPixelSpacing(metadata) {
-  const functionalGroup = metadata.SharedFunctionalGroupsSequence[0]
-  const pixelMeasures = functionalGroup.PixelMeasuresSequence[0]
+  /** Some converters write Pixel Spacing at the top level of the data set */
+  const pixelMeasures =
+    metadata.SharedFunctionalGroupsSequence?.[0]?.PixelMeasuresSequence?.[0] ??
+    metadata
   return [
     Number(pixelMeasures.PixelSpacing[0]),
     Number(pixelMeasures.PixelSpacing[1]),
