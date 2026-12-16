@@ -212,6 +212,10 @@ function getFrameMapping(metadata) {
   } else {
     const sharedFuncGroups = metadata.SharedFunctionalGroupsSequence
     const perframeFuncGroups = metadata.PerFrameFunctionalGroupsSequence
+    /** Frames of different optical paths must not overwrite each other */
+    const useSequenceIdentifier =
+      metadata.OpticalPathSequence?.length === 1 &&
+      _getFrameOpticalPathIdentifiers(metadata).length <= 1
     for (let j = 0; j < numberOfFrames; j++) {
       const planePositions = perframeFuncGroups[j].PlanePositionSlideSequence[0]
       const rowPosition = planePositions.RowPositionInTotalImagePixelMatrix
@@ -238,12 +242,15 @@ function getFrameMapping(metadata) {
         let channelIdentifier
         if (numberOfOpticalPaths === 1) {
           /** Tiles are looked up by the identifier in the Optical Path Sequence */
-          const opticalPath =
-            metadata.OpticalPathSequence.length === 1
-              ? metadata.OpticalPathSequence[0]
-              : (sharedFuncGroups?.[0]
-                  ?.OpticalPathIdentificationSequence?.[0] ??
-                perframeFuncGroups[j].OpticalPathIdentificationSequence[0])
+          const opticalPath = useSequenceIdentifier
+            ? metadata.OpticalPathSequence[0]
+            : (perframeFuncGroups[j].OpticalPathIdentificationSequence?.[0] ??
+              sharedFuncGroups?.[0]?.OpticalPathIdentificationSequence?.[0])
+          if (opticalPath === undefined) {
+            throw new Error(
+              `Could not determine optical path of frame ${frameNumber}.`,
+            )
+          }
           channelIdentifier = String(opticalPath.OpticalPathIdentifier)
         } else if (numberOfOpticalPaths > 1) {
           channelIdentifier = String(
@@ -288,12 +295,38 @@ function getFrameMapping(metadata) {
 }
 
 /**
+ * Get the distinct optical path identifiers that the functional groups name.
+ *
+ * @param {Object} dataset - Formatted dataset
+ *
+ * @returns {string[]} Optical path identifiers, in order of appearance
+ *
+ * @private
+ */
+function _getFrameOpticalPathIdentifiers(dataset) {
+  const identifiers = [
+    ...(dataset.SharedFunctionalGroupsSequence ?? []),
+    ...(dataset.PerFrameFunctionalGroupsSequence ?? []),
+  ]
+    .map(
+      (item) =>
+        item.OpticalPathIdentificationSequence?.[0]?.OpticalPathIdentifier,
+    )
+    .filter((identifier) => identifier != null)
+  return [...new Set(identifiers.map(String))]
+}
+
+/**
  * Format DICOM metadata structured according to the DICOM JSON model.
  *
  * Transforms the DICOM JSON representation into a more human friendly
  * representation, where values of data elements can be directly accessed via
  * their keyword (e.g., "SOPInstanceUID").
  * Bulkdata elements will be extracted and returned as a separate mapping.
+ *
+ * Some converters omit the required Optical Path Sequence of a whole slide
+ * image. It is then added with the identifiers that the functional groups
+ * name, or with the single identifier "1" when they name none.
  *
  * @param {Object} metadata - Metadata structured according to the DICOM JSON model
  *
@@ -374,13 +407,14 @@ function formatMetadata(metadata) {
   if (!('NumberOfFrames' in dataset) && dataset.Modality === 'SM') {
     dataset.NumberOfFrames = 1
   }
-  // The Optical Path Sequence is required, but some converters omit it. An
-  // image without it has a single optical path.
   if (
     dataset.SOPClassUID === SOPClassUIDs.VL_WHOLE_SLIDE_MICROSCOPY_IMAGE &&
     !dataset.OpticalPathSequence?.length
   ) {
-    dataset.OpticalPathSequence = [{ OpticalPathIdentifier: '1' }]
+    const identifiers = _getFrameOpticalPathIdentifiers(dataset)
+    dataset.OpticalPathSequence = (
+      identifiers.length > 0 ? identifiers : ['1']
+    ).map((identifier) => ({ OpticalPathIdentifier: identifier }))
   }
 
   return { dataset, bulkdataReferences }

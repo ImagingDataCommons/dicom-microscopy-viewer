@@ -1,5 +1,6 @@
 const dmv = require('./dicom-microscopy-viewer.js')
 const { getFrameMapping } = require('./metadata.js')
+const { getPixelSpacing } = require('./scoord3dUtils.js')
 
 /** Not in jsdom; OpenLayers needs it for the overview map */
 global.ResizeObserver = class {
@@ -63,6 +64,31 @@ function createInstance({ uid, size }) {
   }
 }
 
+/** Functional group element that names an optical path */
+const namedPath = (identifier) => ({
+  '00480207': {
+    vr: 'SQ',
+    Value: [{ '00480106': { vr: 'SH', Value: [identifier] } }],
+  },
+})
+
+/** Monochrome image with two frames of different optical paths at one position */
+function createTwoPathInstance() {
+  const metadata = createInstance({ uid: '1.2.3.4.1', size: 256 })
+  const [frame] = metadata['52009230'].Value
+  metadata['00280002'].Value = [1]
+  metadata['00280004'].Value = ['MONOCHROME2']
+  metadata['00280008'].Value = [2]
+  metadata['52009230'].Value = [
+    { ...frame, ...namedPath('0') },
+    { ...frame, ...namedPath('1') },
+  ]
+  return metadata
+}
+
+const createImage = (metadata) =>
+  new dmv.metadata.VLWholeSlideMicroscopyImage({ metadata })
+
 describe('slide without Optical Path and Shared Functional Groups Sequence', () => {
   const instances = [
     createInstance({ uid: '1.2.3.4.1', size: 256 }),
@@ -98,13 +124,62 @@ describe('slide without Optical Path and Shared Functional Groups Sequence', () 
 
   it('finds the tiles when the frames name a different optical path', () => {
     const metadata = createInstance({ uid: '1.2.3.4.1', size: 256 })
-    metadata['52009230'].Value[0]['00480207'] = {
+    metadata['00480105'] = {
       vr: 'SQ',
-      Value: [{ '00480106': { vr: 'SH', Value: ['0'] } }],
+      Value: [{ '00480106': { vr: 'SH', Value: ['1'] } }],
     }
-    const image = new dmv.metadata.VLWholeSlideMicroscopyImage({ metadata })
-    expect(getFrameMapping(image).frameMapping).toEqual({
+    Object.assign(metadata['52009230'].Value[0], namedPath('0'))
+    expect(getFrameMapping(createImage(metadata)).frameMapping).toEqual({
       '1-1-1': '1.2.3.4.1/frames/1',
     })
+  })
+
+  it.each([
+    ['is missing', undefined],
+    ['lists only one of them', ['0']],
+  ])('keeps frames of two optical paths apart when the sequence %s', (_, ids) => {
+    const metadata = createTwoPathInstance()
+    if (ids) {
+      metadata['00480105'] = {
+        vr: 'SQ',
+        Value: ids.map((id) => ({ '00480106': { vr: 'SH', Value: [id] } })),
+      }
+    }
+    const image = createImage(metadata)
+    expect(getFrameMapping(image).frameMapping).toEqual({
+      '1-1-0': '1.2.3.4.1/frames/1',
+      '1-1-1': '1.2.3.4.1/frames/2',
+    })
+    expect(
+      image.OpticalPathSequence.map((item) => item.OpticalPathIdentifier),
+    ).toEqual(ids ?? ['0', '1'])
+  })
+
+  it('opens one channel per instance when the shared groups name the path', () => {
+    const metadata = ['0', '1'].map((id) => {
+      const instance = createInstance({ uid: `1.2.3.4.${id}`, size: 256 })
+      instance['00280002'].Value = [1]
+      instance['00280004'].Value = ['MONOCHROME2']
+      instance['52009229'] = { vr: 'SQ', Value: [namedPath(id)] }
+      return createImage(instance)
+    })
+    const viewer = new dmv.viewer.VolumeImageViewer({ client: {}, metadata })
+    expect(
+      viewer.getAllOpticalPaths().map((item) => item.identifier),
+    ).toEqual(['0', '1'])
+  })
+
+  it('reads the top-level pixel spacing when the pixel measures have none', () => {
+    const PixelMeasuresSequence = [{ SliceThickness: 1 }]
+    const SharedFunctionalGroupsSequence = [{ PixelMeasuresSequence }]
+    expect(
+      getPixelSpacing({
+        SharedFunctionalGroupsSequence,
+        PixelSpacing: [0.1, 0.2],
+      }),
+    ).toEqual([0.1, 0.2])
+    expect(() => getPixelSpacing({ SharedFunctionalGroupsSequence })).toThrow(
+      'Could not find Pixel Spacing',
+    )
   })
 })
