@@ -48,6 +48,8 @@ overrides:
 
 minimumReleaseAgeExclude:
   - dicomweb-client@0.12.0
+  - '@cornerstonejs/codec-libjxl@1.2.1'
+  - '@cornerstonejs/codec-openjph@2.4.12'
 
 patchedDependencies:
   ol@10.9.0: patches/ol@10.9.0.patch
