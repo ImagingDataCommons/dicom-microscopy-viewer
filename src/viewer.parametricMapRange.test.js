@@ -114,6 +114,15 @@ describe('real world value range of a parametric map', () => {
     expect(getLegendRange()).toEqual(['-15.00', '45.00'])
   })
 
+  it('keeps the range of the first item when it is the widest', () => {
+    addMapping([
+      { first: 0, last: 100, slope: 1, intercept: -50 },
+      { first: 101, last: 110, slope: 1, intercept: -100 },
+      { first: 111, last: 120, slope: 1, intercept: -100 },
+    ])
+    expect(getLegendRange()).toEqual(['-50.00', '50.00'])
+  })
+
   it.each([
     ['no first and last value', [{ slope: 1, intercept: 0 }]],
     ['no last value', [{ first: 0, slope: 1, intercept: 0 }]],

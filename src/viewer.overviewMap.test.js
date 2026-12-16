@@ -73,15 +73,13 @@ describe('overview map size', () => {
     return [Number.parseFloat(width), Number.parseFloat(height)]
   }
 
-  /** Slide pixels per screen pixel in the overview map */
-  const getOverviewResolution = () =>
+  const getOverviewView = () =>
     getInternalMap(viewer)
       .getControls()
       .getArray()
       .find((control) => control instanceof OverviewMap)
       .getOverviewMap()
       .getView()
-      .getResolution()
 
   const expectOverviewSize = ([width, height]) => {
     const size = getOverviewSize()
@@ -165,6 +163,8 @@ describe('overview map size', () => {
     resizeViewport(LARGE_VIEWPORT)
     expectOverviewSize(expected)
     /** The longer side of the slide spans the longer side of the overview */
-    expect(getOverviewResolution()).toBeCloseTo(800 / 150, 6)
+    expect(getOverviewView().getResolution()).toBeCloseTo(800 / 150, 6)
+    const degrees = (getOverviewView().getRotation() * 180) / Math.PI
+    expect((degrees + 360) % 360).toBeCloseTo(rotation, 6)
   })
 })
