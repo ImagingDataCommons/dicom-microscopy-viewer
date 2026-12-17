@@ -20,6 +20,7 @@ import Snap from 'ol/interaction/Snap'
 import Translate from 'ol/interaction/Translate'
 import LayerGroup from 'ol/layer/Group'
 import ImageLayer from 'ol/layer/Image'
+import CanvasTileLayer from 'ol/layer/Tile'
 import VectorLayer from 'ol/layer/Vector'
 import TileLayer from 'ol/layer/WebGLTile'
 import WebGLVector from 'ol/layer/WebGLVector'
@@ -41,6 +42,7 @@ import Style from 'ol/style/Style'
 import TileState from 'ol/TileState'
 import TileGrid from 'ol/tilegrid/TileGrid'
 import View from 'ol/View'
+import { getSupportedExtensions } from 'ol/webgl'
 import {
   _fetchGraphicData,
   _fetchGraphicIndex,
@@ -1941,6 +1943,9 @@ class VolumeImageViewer {
       const info = colorImageInformation[opticalPathIdentifier]
       const pyramid = _computeImagePyramid({ metadata: info.metadata })
       const defaultOpticalPathStyle = { opacity: 1 }
+      /** Color tiles need no shaders, so they can do without WebGL */
+      const hasWebGL = Boolean(getSupportedExtensions())
+      const ColorTileLayer = hasWebGL ? TileLayer : CanvasTileLayer
 
       const opticalPath = {
         opticalPathIdentifier,
@@ -1963,6 +1968,7 @@ class VolumeImageViewer {
             Enums.SOPClassUIDs.VL_WHOLE_SLIDE_MICROSCOPY_IMAGE,
           ),
           channel: opticalPathIdentifier,
+          asCanvas: !hasWebGL,
         },
         hasLoader: false,
       }
@@ -1989,7 +1995,7 @@ class VolumeImageViewer {
 
       /** Also builds the layer that takes over when the source is replaced */
       opticalPath.createLayer = (layerSource) => {
-        const layer = new TileLayer({
+        const layer = new ColorTileLayer({
           source: layerSource,
           extent: this[_tileGrid].extent,
           preload: this[_options].preload ? 1 : 0,
@@ -2017,7 +2023,7 @@ class VolumeImageViewer {
         return layer
       }
       opticalPath.layer = opticalPath.createLayer(source)
-      opticalPath.overviewLayer = new TileLayer({
+      opticalPath.overviewLayer = new ColorTileLayer({
         source,
         extent: pyramid.extent,
         preload: 0,
