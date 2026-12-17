@@ -52,6 +52,7 @@
     "@babel/preset-env": "^7.16",
     "@babel/runtime-corejs3": "^7.15.4",
     "@biomejs/biome": "2.4.16",
+    "@semantic-release/git": "^11.0.1",
     "@vivjs/loaders": "0.23.0",
     "babel-jest": "^30.4",
     "babel-loader": "^8.2.3",
@@ -67,6 +68,7 @@
     "jest-environment-jsdom": "^30.4",
     "jsdoc": "^4.0.2",
     "open-cli": "^7.0.1",
+    "semantic-release": "^25.0.9",
     "terser-webpack-plugin": "^5.2.2",
     "typescript": "~5.9.3",
     "webpack": "^5.94.0",
@@ -107,5 +109,35 @@
     "webpack:watch": "webpack --progress --watch  --config ./config/webpack/webpack-bundle",
     "prepare": "node ./scripts/prepare.mjs",
     "test:types": "tsc -p types"
+  },
+  "release": {
+    "branches": [
+      "master"
+    ],
+    "plugins": [
+      [
+        "@semantic-release/commit-analyzer",
+        {
+          "releaseRules": [
+            {
+              "breaking": true,
+              "release": "minor"
+            }
+          ]
+        }
+      ],
+      "@semantic-release/release-notes-generator",
+      "@semantic-release/npm",
+      [
+        "@semantic-release/git",
+        {
+          "assets": [
+            "package.json"
+          ],
+          "message": "chore(release): bump version to ${nextRelease.version} [skip ci]"
+        }
+      ],
+      "@semantic-release/github"
+    ]
   }
 }
