@@ -1,6 +1,6 @@
 /* global Worker, URL */
 
-import { getLoggerOptions, onLoggerConfigChange } from '../logger.js'
+import { getLoggerOptions, logger, onLoggerConfigChange } from '../logger.js'
 
 // the taskId to assign to the next task added via addTask()
 let nextTaskId = 0
@@ -159,6 +159,29 @@ export function getMicroscopyHref(component = 'dicom-microscopy-viewer') {
 }
 
 /**
+ * Start a decoding web worker. Bundlers emit the worker of the ES module
+ * build. The script builds load it from getMicroscopyHref().
+ *
+ * @returns {Worker} Web worker
+ */
+function createWorker() {
+  if (!window.PUBLIC_LIB_URL && !window.config?.publicLibPath) {
+    try {
+      return new Worker(
+        new URL('./dataLoader.worker.min.js', import.meta.url),
+        { type: 'module' },
+      )
+    } catch (_error) {
+      /** The script builds have no import.meta */
+    }
+  }
+  return new Worker(
+    new URL('./dataLoader.worker.min.js', getMicroscopyHref()),
+    { type: 'module' },
+  )
+}
+
+/**
  * Spawns a new web worker
  */
 function spawnWebWorker() {
@@ -166,23 +189,26 @@ function spawnWebWorker() {
   if (webWorkers.length >= config.maxWebWorkers) {
     return
   }
-  let workerUrl
-  try {
-    // *******************************
-    // Warning: Magic incancation for Webpack that depends on the line EXACTLY
-    // as written.  Don't assume this will work in the future, it barely works now.
-    workerUrl = new URL('./dataLoader.worker.min.js', import.meta.url)
-  } catch (_e) {
-    // This is the fallback that will usually happen
-    workerUrl = new URL('./dataLoader.worker.min.js', getMicroscopyHref())
-  }
-  const worker = new Worker(workerUrl, { type: 'module' })
-
-  webWorkers.push({
-    worker,
-    status: 'initializing',
-  })
+  const worker = createWorker()
+  const webWorker = { worker, status: 'initializing' }
+  webWorkers.push(webWorker)
   worker.addEventListener('message', handleMessageFromWorker)
+  worker.addEventListener('error', () => {
+    /** Once initialized, the worker reports task errors as messages */
+    if (webWorker.status !== 'initializing') {
+      return
+    }
+    webWorker.status = 'failed'
+    worker.terminate()
+    if (webWorkers.every((w) => w.status === 'failed')) {
+      const error = new Error('Failed to load the web worker')
+      logger.error(error)
+      webWorkers.length = 0
+      while (tasks.length > 0) {
+        tasks.shift().deferred.reject(error)
+      }
+    }
+  })
   worker.postMessage({
     taskType: 'initialize',
     workerIndex: webWorkers.length - 1,

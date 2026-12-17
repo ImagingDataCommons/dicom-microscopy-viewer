@@ -18,6 +18,7 @@ The viewer visualizes slide microscopy images stored in a [DICOMweb](https://www
 - [Installation](#installation)
 - [Getting started](#getting-started)
   - [Packaging](#packaging)
+  - [Web workers](#web-workers)
   - [Basic usage](#basic-usage)
   - [Controlling the view](#controlling-the-view)
   - [Reading tiles without the viewer](#reading-tiles-without-the-viewer)
@@ -71,6 +72,20 @@ const DICOMMicroscopyViewer = (
 ```
 
 Using a subdirectory isolates the dependencies that are unique to `dicom-microscopy-viewer`.
+
+### Web workers
+
+Frames are decoded in web workers, which load the codec `.wasm` files from the folder of `dataLoader.worker.min.js`.
+
+Bundlers such as Vite and webpack 5 import the ES module build (`dist/esm/`) and emit its worker and `.wasm` files with the application. With Vite, exclude the package from dependency pre-bundling:
+
+```js
+export default {
+  optimizeDeps: { exclude: ['dicom-microscopy-viewer'] },
+}
+```
+
+The script builds load the worker from `window.PUBLIC_LIB_URL` (`/static/js/` by default), where the application serves `dist/dynamic-import/`. Setting it also overrides the bundler.
 
 ### Basic usage
 
