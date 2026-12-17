@@ -13,6 +13,8 @@ allowBuilds:
 overrides:
   # Dependabot high: adm-zip unbounded memory on crafted ZIP
   adm-zip: 0.6.1
+  # Dependabot high (dev only, auto-dismissed): body-parser DoS (GHSA-27r3-jxmh-p828)
+  body-parser: 1.20.9
   # Dependabot high: brace-expansion DoS
   brace-expansion: 1.1.21
   braces: 3.0.3
@@ -20,11 +22,15 @@ overrides:
   browserslist: 4.28.7
   # Dependabot high: compression DoS via infinite loop
   compression: 1.8.2
+  # Dependabot critical: cross-spawn command and argument injection on Windows (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f)
+  cross-spawn: 7.1.2
   # Dependabot high: fast-uri authority injection & host confusion (CVE-2026-84292, CVE-2026-84394)
   fast-uri: 3.1.8
-  # Dependabot high: follow-redirects leaks credential headers on cross-origin redirects (GHSA-q3jh-wrc6-jgq8, GHSA-8r9p-f939-6h3c)
-  follow-redirects: 1.16.1
+  # Dependabot high: follow-redirects leaks credential headers on cross-origin redirects (GHSA-q3jh-wrc6-jgq8, GHSA-8r9p-f939-6h3c, GHSA-mrwp-f3q8-3g9p)
+  follow-redirects: 1.16.3
   form-data: 3.0.5
+  # Dependabot high (dev only, auto-dismissed): http-proxy-middleware crash on Upgrade requests (GHSA-hvp5-3mrg-q5hg)
+  http-proxy-middleware: 2.0.12
   # Dependabot high: js-yaml quadratic merge-key chains
   js-yaml: 3.15.2
   # Dependabot high: launch-editor file existence check bypass on Windows (GHSA-587h-7wmj-h5pm)
@@ -43,8 +49,13 @@ overrides:
   shell-quote: 1.11.0
   # Dependabot high: source-map-js path traversal in sourceRoot
   source-map-js: 1.2.2
+  # Dependabot critical: websocket-driver message corruption and DoS from a crafted message (GHSA-v36f-rjg3-3v46; dev server only)
+  websocket-driver: 0.8.3
   # Dependabot high: webpack-dev-middleware path traversal (GHSA-g84c-rxfj-3j2c; no 5.x patch, dev server 4.x runs on 7.x)
   webpack-dev-middleware: 7.4.6
+  # Dependabot high (dev only, auto-dismissed): ws DoS (GHSA-37g9-w4hg-h9qr; v7 and v8 lines)
+  ws@7: 7.5.14
+  ws@8: 8.23.1
 
 minimumReleaseAgeExclude:
   - dicomweb-client@0.12.0
