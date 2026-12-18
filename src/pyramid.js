@@ -1301,7 +1301,12 @@ function _createOpticalPath({
   const options = {
     identifier,
     description: opticalPathItem.OpticalPathDescription,
-    illuminationType: opticalPathItem.IlluminationTypeCodeSequence[0],
+    /** Required by DICOM, but some converters omit it */
+    illuminationType: opticalPathItem.IlluminationTypeCodeSequence?.[0] ?? {
+      CodeValue: '261665006',
+      CodingSchemeDesignator: 'SCT',
+      CodeMeaning: 'Unknown',
+    },
     isMonochromatic,
     studyInstanceUID: refImage.StudyInstanceUID,
     seriesInstanceUID: refImage.SeriesInstanceUID,

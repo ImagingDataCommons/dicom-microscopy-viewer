@@ -214,8 +214,8 @@ class ParameterMapping {
 
 function _groupFramesPerMapping(metadata) {
   const mappings = {}
-  const sharedItem = metadata.SharedFunctionalGroupsSequence[0]
-  if (sharedItem.RealWorldValueMappingSequence !== undefined) {
+  const sharedItem = metadata.SharedFunctionalGroupsSequence?.[0]
+  if (sharedItem?.RealWorldValueMappingSequence !== undefined) {
     const labels = sharedItem.RealWorldValueMappingSequence.map(
       (item) => item.LUTLabel,
     )
