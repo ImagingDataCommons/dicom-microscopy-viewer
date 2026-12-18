@@ -395,10 +395,13 @@ export class BulkAnnotationManager {
    * Create the overlay if that failed because the map had no target yet,
    * and draw the groups shown meanwhile. Called once the viewer is rendered.
    */
-  retryOverlay() {
+  async retryOverlay() {
+    /** An attempt still running was made before the map had a target */
+    await this._overlayInitPromise
     if (this._overlayReady) {
       return
     }
+    this._overlayInitPromise = null
     for (const g of this._groups.values()) {
       if (g.visible) {
         this.showAnnotationGroup(g.annotationGroup.uid)
@@ -1711,6 +1714,7 @@ export class BulkAnnotationManager {
         modelMatrix,
         filter,
         isFilled,
+        useLod,
       )
       if (tiled.layers.length > 0) {
         layers.push(...tiled.layers)
@@ -2091,6 +2095,7 @@ export class BulkAnnotationManager {
     modelMatrix,
     filter,
     isFilled = false,
+    useLod = true,
   ) {
     const uid = g.annotationGroup.uid
     getProfiler().start('layersForVisibleTiles', uid)
@@ -2150,12 +2155,14 @@ export class BulkAnnotationManager {
       /**
        * Use styled (full-detail) PathLayer when:
        * - Tile is not too dense (< 50k annotations), AND
-       * - Either at high resolution OR fill is enabled (user expects
-       *   consistent appearance at all zoom levels when fill is on)
+       * - The group is too small for LOD (always full detail, as the
+       *   OpenLayers layers drew it), at high resolution, OR fill is enabled
+       *   (user expects consistent appearance at all zoom levels when fill
+       *   is on)
        */
       const useStyled =
         annotationIndices.length < 50_000 &&
-        (this._isHighResolution() || isFilled)
+        (!useLod || this._isHighResolution() || isFilled)
       /**
        * Fill only considered for tiles rendered at the styled (full-detail)
        * tier — matches the non-tiled fallback and keeps the coarse LOD tier

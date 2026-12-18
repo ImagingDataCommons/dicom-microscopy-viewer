@@ -60,6 +60,10 @@ export class SharedDeckOverlay {
    * @returns {Promise<boolean>} Whether deck.gl is available
    */
   ensureReady() {
+    if (this._ready != null && this._noTarget && this._hasTarget()) {
+      /** An attempt made before the map had a target: make a new one */
+      this._ready = null
+    }
     if (this._ready == null) {
       const ready = this._init().then((isReady) => {
         /**
@@ -74,6 +78,16 @@ export class SharedDeckOverlay {
       this._ready = ready
     }
     return this._ready
+  }
+
+  /**
+   * Whether the map has an element to draw in yet.
+   *
+   * @private
+   */
+  _hasTarget() {
+    const map = this._getMap()
+    return map != null && (map.getTargetElement?.() || this._getContainer())
   }
 
   async _init() {

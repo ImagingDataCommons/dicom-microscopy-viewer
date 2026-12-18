@@ -550,18 +550,16 @@ export class LabelmapDeckLayers {
    * @private
    */
   _ensureOverlay() {
-    if (this._disposed || this.overlay.deck != null || this._overlayPending) {
+    if (this._disposed || this.overlay.deck != null) {
       return
     }
-    this._overlayPending = true
-    this.overlay
-      .ensureReady()
-      .catch((error) => {
-        logger.error('[labelmapDeck] deck overlay failed', error)
-      })
-      .finally(() => {
-        this._overlayPending = false
-      })
+    /**
+     * The overlay keeps one attempt at a time, and makes a new one once the
+     * map has a target
+     */
+    this.overlay.ensureReady().catch((error) => {
+      logger.error('[labelmapDeck] deck overlay failed', error)
+    })
   }
 
   /** Redraw the overlay on the next frame */
@@ -934,12 +932,23 @@ export class LabelmapDeckLayers {
     tile.labels = result.labels ?? result.values
     tile.width = result.width
     tile.height = result.height
+    tile.uniform = result.uniform === true
     if (tile.instance.labelsPerFrame) {
       tile.present = presentLabels(tile.labels)
     }
     tile.state = 'loaded'
     this._touch(tile)
     this._trimResident()
+  }
+
+  /**
+   * Whether a loaded tile has anything to draw: a tile of only label 0 is
+   * drawn only while label 0 (a background segment) is shown.
+   *
+   * @private
+   */
+  _drawsTile(instance, tile) {
+    return !tile.uniform || (instance.lut != null && instance.lut[3] > 0)
   }
 
   /**
@@ -1047,7 +1056,11 @@ export class LabelmapDeckLayers {
       if (tile != null && drawsRasters) {
         tile.wanted = this.frameId
       }
-      if (drawsRasters && tile?.state === 'loaded') {
+      if (
+        drawsRasters &&
+        tile?.state === 'loaded' &&
+        this._drawsTile(instance, tile)
+      ) {
         rasters.push({ tile, bounds: frame.extent, uvRect: [0, 0, 1, 1] })
       }
       if (stampExtent == null) {
@@ -1141,7 +1154,9 @@ export class LabelmapDeckLayers {
         tile.wanted = this.frameId
         const bounds = tileGrid.getTileCoordExtent([z, x, y])
         if (tile.state === 'loaded') {
-          drawn.push({ tile, bounds, uvRect: [0, 0, 1, 1] })
+          if (this._drawsTile(instance, tile)) {
+            drawn.push({ tile, bounds, uvRect: [0, 0, 1, 1] })
+          }
           continue
         }
         if (tile.state === 'empty') {
@@ -1175,6 +1190,9 @@ export class LabelmapDeckLayers {
             break
           }
           if (parent?.state === 'loaded') {
+            if (!this._drawsTile(instance, parent)) {
+              break
+            }
             const pb = tileGrid.getTileCoordExtent([
               pz,
               parentRange.minX,
@@ -1200,9 +1218,24 @@ export class LabelmapDeckLayers {
     const result = []
     for (const item of [...stand, ...drawn]) {
       item.tile.usedFrame = this.frameId
+      /**
+       * Tiles of the last row and column overhang the image; their padding
+       * is not drawn, as OpenLayers clips a layer to its extent
+       */
+      instance.clipExtent ??= getIntersection(
+        instance.extent,
+        tileGrid.getExtent() ?? instance.extent,
+      )
+      const clipped = clipToExtent(
+        item.bounds,
+        item.uvRect,
+        instance.clipExtent,
+      )
+      if (clipped == null) {
+        continue
+      }
       result.push({
-        bounds: item.bounds,
-        uvRect: item.uvRect,
+        ...clipped,
         texture: this._ensureTexture(item.tile),
       })
     }
@@ -1401,5 +1434,45 @@ export function createFloatMapProxyLayer(overlay, instance, style) {
       overlay.setFloatStyle(instance, { visible: false })
       overlay.releaseInstance(instance)
     },
+  }
+}
+
+/**
+ * Crop a quad and its texture coordinates to `extent`.
+ *
+ * @param {number[]} bounds - [minX, minY, maxX, maxY]
+ * @param {number[]} uvRect - [u0, v0, u1, v1], v0 at the top (maxY)
+ * @param {number[]} extent
+ * @returns {{bounds: number[], uvRect: number[]}|null} Null when nothing is
+ *   left
+ */
+export function clipToExtent(bounds, uvRect, extent) {
+  const minX = Math.max(bounds[0], extent[0])
+  const minY = Math.max(bounds[1], extent[1])
+  const maxX = Math.min(bounds[2], extent[2])
+  const maxY = Math.min(bounds[3], extent[3])
+  if (minX >= maxX || minY >= maxY) {
+    return null
+  }
+  if (
+    minX === bounds[0] &&
+    minY === bounds[1] &&
+    maxX === bounds[2] &&
+    maxY === bounds[3]
+  ) {
+    return { bounds, uvRect }
+  }
+  const width = bounds[2] - bounds[0]
+  const height = bounds[3] - bounds[1]
+  const du = uvRect[2] - uvRect[0]
+  const dv = uvRect[3] - uvRect[1]
+  return {
+    bounds: [minX, minY, maxX, maxY],
+    uvRect: [
+      uvRect[0] + ((minX - bounds[0]) / width) * du,
+      uvRect[1] + ((bounds[3] - maxY) / height) * dv,
+      uvRect[0] + ((maxX - bounds[0]) / width) * du,
+      uvRect[1] + ((bounds[3] - minY) / height) * dv,
+    ],
   }
 }

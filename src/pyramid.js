@@ -789,7 +789,8 @@ function _rawValueTile(tile, targetElement, frameInfo) {
  * @param {Object} tile - Retrieved tile
  * @param {HTMLElement} targetElement - Receives the loading events
  * @param {Object} [frameInfo] - Set when a frame was requested
- * @returns {{labels: (Uint8Array|Uint16Array), width: number, height: number}|{isEmpty: true}}
+ * @returns {{labels: (Uint8Array|Uint16Array), width: number, height: number, uniform?: boolean}|{isEmpty: true}}
+ *   `uniform` marks a tile of only label 0, given as a single pixel
  * @private
  */
 function _rawLabelTile(tile, targetElement, frameInfo) {
@@ -808,7 +809,16 @@ function _rawLabelTile(tile, targetElement, frameInfo) {
     }
   }
   if (!hasLabel) {
-    return { isEmpty: true }
+    /**
+     * Only background: one pixel stands for the tile, drawn only while a
+     * host shows the segment of label 0 (master's layers filled it then)
+     */
+    return {
+      labels: tile.bitsAllocated > 8 ? new Uint16Array(1) : new Uint8Array(1),
+      width: 1,
+      height: 1,
+      uniform: true,
+    }
   }
   const labels =
     pixelArray instanceof Uint8Array || pixelArray instanceof Uint16Array

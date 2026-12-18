@@ -4,6 +4,7 @@ jest.mock('@luma.gl/engine', () => ({ Model: class {} }))
 import TileGrid from 'ol/tilegrid/TileGrid'
 
 import {
+  clipToExtent,
   createFloatMapProxyLayer,
   createLabelProxyLayer,
   createValueTableProxyLayer,
@@ -544,7 +545,6 @@ describe('instance lifetime', () => {
     const { layers, overlay } = createLayers()
     const instance = createInstance(layers)
     overlay.ensureReady.mockClear()
-    layers._overlayPending = false
     layers.setLabel(instance, 1, { visible: true })
     expect(overlay.ensureReady).toHaveBeenCalled()
   })
@@ -564,5 +564,88 @@ describe('collapsed windows', () => {
     expect(Array.from(table.slice(0, 4))).toEqual([0, 0, 0, 0])
     expect(Array.from(table.slice(4, 8))).toEqual([255, 0, 0, 255])
     expect(Array.from(table.slice(255 * 4, 256 * 4))).toEqual([255, 0, 0, 255])
+  })
+})
+
+describe('clipToExtent', () => {
+  it('keeps a quad inside the extent as it is', () => {
+    const bounds = [0, -256, 256, 0]
+    const uvRect = [0, 0, 1, 1]
+    expect(clipToExtent(bounds, uvRect, [0, -1000, 1000, 0])).toEqual({
+      bounds,
+      uvRect,
+    })
+  })
+
+  it('crops the overhang of an edge tile with its texture coordinates', () => {
+    /** The image ends at x = 192, y = -128: a quarter and half overhang */
+    const clipped = clipToExtent([0, -256, 256, 0], [0, 0, 1, 1], [0, -128, 192, 0])
+    expect(clipped.bounds).toEqual([0, -128, 192, 0])
+    expect(clipped.uvRect).toEqual([0, 0, 0.75, 0.5])
+  })
+
+  it('crops a stand-in crop of a parent tile proportionally', () => {
+    const clipped = clipToExtent(
+      [0, -256, 256, 0],
+      [0.5, 0, 1, 0.5],
+      [0, -256, 128, 0],
+    )
+    expect(clipped.uvRect).toEqual([0.5, 0, 0.75, 0.5])
+  })
+
+  it('drops a quad outside the extent', () => {
+    expect(clipToExtent([256, -256, 512, 0], [0, 0, 1, 1], [0, -256, 256, 0])).toBeNull()
+  })
+})
+
+describe('tiles of only background', () => {
+  const tileGrid = new TileGrid({
+    extent: [0, -512, 512, 0],
+    origin: [0, 0],
+    resolutions: [1],
+    tileSize: 256,
+  })
+
+  function setup() {
+    const { layers } = createLayers()
+    layers.device = fakeDevice()
+    layers.frameId = 1
+    const instance = layers.addInstance('series-1', {
+      tileGrid,
+      extent: [0, -512, 512, 0],
+      loader: jest.fn(() => new Promise(() => {})),
+    })
+    const uniform = layers._getTile(instance, 0, 0, 0, true)
+    layers._onTileLoaded(uniform, {
+      labels: new Uint8Array(1),
+      width: 1,
+      height: 1,
+      uniform: true,
+    })
+    const labeled = layers._getTile(instance, 0, 1, 0, true)
+    layers._onTileLoaded(labeled, {
+      labels: new Uint8Array(4).fill(1),
+      width: 2,
+      height: 2,
+    })
+    const collect = () =>
+      layers._collectTiles(instance, {
+        viewState: { resolution: 1, rotation: 0 },
+        extent: [0, -256, 512, 0],
+      })
+    return { layers, instance, collect }
+  }
+
+  it('skips them while the background segment is hidden', () => {
+    const { layers, instance, collect } = setup()
+    layers.setLabel(instance, 1, { visible: true })
+    expect(collect()).toHaveLength(1)
+  })
+
+  it('draws them while the background segment is shown', () => {
+    const { layers, instance, collect } = setup()
+    layers.setLabel(instance, 1, { visible: true })
+    layers.setLabel(instance, 0, { visible: true, color: [255, 0, 0] })
+    expect(collect()).toHaveLength(2)
   })
 })

@@ -4145,7 +4145,9 @@ class VolumeImageViewer {
      * viewer was rendered
      */
     this._labelmapDeckLayers?._changed()
-    this[_bulkAnnotationManager]?.retryOverlay()
+    this[_bulkAnnotationManager]?.retryOverlay().catch((error) => {
+      logger.error('[bulkAnnotations] overlay retry failed', error)
+    })
 
     if (this[_controls].overview && this[_overviewMap]) {
       /** Style overview element (overriding Openlayers CSS "ol-overviewmap") */
