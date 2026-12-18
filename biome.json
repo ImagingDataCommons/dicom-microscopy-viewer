@@ -8,6 +8,7 @@
   "files": {
     "includes": [
       "src/**/*.js",
+      ".github/scripts/**/*.mjs",
       "config/**/*.js",
       "e2e/**/*.js",
       "e2e/**/*.mjs",

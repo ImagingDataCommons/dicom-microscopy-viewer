@@ -48,3 +48,20 @@ To test DMV changes inside [Slim](https://github.com/ImagingDataCommons/slim) wi
 2. In Slim: `pnpm link dicom-microscopy-viewer` and `pnpm run start`
 
 See Slim's README section *Linking Slim to a Local dicom-microscopy-viewer Library* for details and troubleshooting. Do not add `link:` entries to `package.json` — the `pnpm link` commands are sufficient.
+
+## Pull requests
+
+Fill in the pull request template (`.github/pull_request_template.md`): Context, Changes, Testing and the checklist. When a checklist item does not apply, check it and add a note after it. Use a semantic-release style title (for example `fix(viewer): …`, `feat(api): …`), since it becomes the squash commit title. Open the pull request as a draft until it is ready for review.
+
+Two checks run on every pull request:
+
+- **PR description** fails while the title is not in semantic-release style, a required section is missing or empty, or a checklist item is unchecked. It skips drafts, reverts and pull requests of bots, and runs again when the description is edited.
+- **No AI attribution** fails on AI tool credits (see below).
+
+### AI tools
+
+AI tools are welcome. You own the change like any other: review it, test it and be able to explain it. Don't add tool credits to commits or pull requests: no "Generated with …" footers, no co-author trailers for AI tools, no commits authored by AI agents and no links to AI tool sessions. An `Assisted-by:` trailer is allowed but not expected.
+
+- The `commit-msg` hook rejects such commit messages locally, and the "No AI attribution" check fails pull requests that contain them. GitHub's own `Co-authored-by: Copilot` trailer, added when a Copilot review suggestion is committed on GitHub, is allowed.
+- To fix a pull request, edit its title or description on GitHub, or reword the commits (`git rebase -i`) and push with `--force-with-lease`. For commits authored by an AI agent, use `git commit --amend --reset-author`.
+- Claude Code reads `.claude/settings.json`, which turns its attribution off. Cursor reads `.cursor/rules/pull-requests.mdc`.
