@@ -377,20 +377,13 @@ describe('viv.createPixelSources', () => {
   })
 
   it('rejects images that Viv cannot display', () => {
-    expect(() =>
-      dmv.viv.createPixelSources({
-        reader: createFakeReader({ levels: [[1000, 1000, 240, 0.001]] }),
-      }),
-    ).toThrow(
+    const nonSquare = createFakeReader({ levels: [[1000, 1000, 240, 0.001]] })
+    nonSquare.levels[0].tileRows = 120
+    expect(() => dmv.viv.createPixelSources({ reader: nonSquare })).toThrow(
       expect.objectContaining({
         code: dmv.errors.errorCodes.UNSUPPORTED_TILE_SIZE,
       }),
     )
-    expect(() =>
-      dmv.viv.createPixelSources({
-        reader: createFakeReader({ levels: [[1000, 1000, 240, 0.001]] }),
-      }),
-    ).toThrow('power-of-2')
     expect(() =>
       dmv.viv.createPixelSources({
         reader: createFakeReader({

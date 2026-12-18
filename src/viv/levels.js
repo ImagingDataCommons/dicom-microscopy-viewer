@@ -1,19 +1,11 @@
 import { CustomError, errorCodes, errorTypes } from '../customError'
 
 /**
- * Whether a number is a positive power of 2.
- *
- * @private
- */
-const _isPowerOf2 = (value) =>
-  Number.isInteger(value) && value > 0 && (value & (value - 1)) === 0
-
-/**
  * Plan the pyramid levels of a Viv multiscale image.
  *
  * Viv expects the levels from highest to lowest resolution, level k being
  * `ceil(size / 2^k)` of the highest resolution level, with one square
- * power-of-2 tile size for all levels; it derives the tile grid of each level
+ * tile size for all levels; it derives the tile grid of each level
  * from these sizes. DICOM pyramids often step by other factors (e.g. 4) or
  * round sizes down. Each planned level therefore has exactly the size Viv
  * expects and is read from the DICOM level of that size (within 1 pixel,
@@ -34,11 +26,14 @@ const _isPowerOf2 = (value) =>
  */
 const _planDyadicLevels = (levels, maxSyntheticLevels) => {
   const finest = levels[0]
-  const tileSize = finest.tileColumns
-  if (finest.tileRows !== tileSize || !_isPowerOf2(tileSize)) {
+  const tileSize = Math.max(finest.tileColumns, finest.tileRows)
+  const isSingleTile =
+    finest.totalPixelMatrixColumns <= finest.tileColumns &&
+    finest.totalPixelMatrixRows <= finest.tileRows
+  if (finest.tileRows !== finest.tileColumns && !isSingleTile) {
     throw new CustomError(
       errorTypes.VISUALIZATION,
-      'Viv requires square tiles with a power-of-2 size, but the tiles of the ' +
+      'Viv requires square tiles, but the tiles of the ' +
         `highest resolution level are ${finest.tileColumns} x ` +
         `${finest.tileRows} pixels.`,
       errorCodes.UNSUPPORTED_TILE_SIZE,
