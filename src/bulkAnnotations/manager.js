@@ -436,8 +436,12 @@ export class BulkAnnotationManager {
             Math.max(0, Math.min(255, Math.round(rgb[1] * 255))),
             Math.max(0, Math.min(255, Math.round(rgb[2] * 255))),
           ]
-        } catch {
-          /* keep default */
+        } catch (error) {
+          /** Keep the default color */
+          logger.warn(
+            'Failed to convert CIELab to RGB for annotation group:',
+            error,
+          )
         }
       }
 
