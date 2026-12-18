@@ -376,6 +376,43 @@ describe('viv.createPixelSources', () => {
     )
   })
 
+  it('accepts square tiles whose size is not a power of 2', async () => {
+    /** TCGA slides have 240-pixel tiles */
+    const reader = createFakeReader({
+      levels: [
+        [250, 250, 240, 0.004],
+        [1000, 1000, 240, 0.001],
+      ],
+    })
+    const sources = dmv.viv.createPixelSources({ reader })
+    expect(sources.map(imageSize)).toEqual([
+      [1000, 1000],
+      [500, 500],
+      [250, 250],
+      [125, 125],
+    ])
+    sources.forEach((source) => expect(source.tileSize).toBe(240))
+
+    /** 5 x 5 tiles of 240 pixels, the last ones cropped to the image */
+    const [base] = sources
+    const tile = await base.getTile({ x: 4, y: 4, selection: { c: 0 } })
+    expect([tile.width, tile.height]).toEqual([40, 40])
+    expect(tile.data[39 * 40 + 39]).toBe(999 * 1000 + 999)
+  })
+
+  it('accepts a single non-square tile', async () => {
+    /** An imaging mass cytometry frame is one tile of the size of the image */
+    const reader = createFakeReader({ levels: [[350, 200, 350, 0.001]] })
+    reader.levels[0].tileRows = 200
+    const sources = dmv.viv.createPixelSources({ reader })
+    expect(sources.map(imageSize)).toEqual([[350, 200]])
+    expect(sources[0].tileSize).toBe(350)
+
+    const raster = await sources[0].getRaster({ selection: { c: 0 } })
+    expect([raster.width, raster.height]).toEqual([350, 200])
+    expect(raster.data[199 * 350 + 349]).toBe(199 * 1000 + 349)
+  })
+
   it('rejects images that Viv cannot display', () => {
     const nonSquare = createFakeReader({ levels: [[1000, 1000, 240, 0.001]] })
     nonSquare.levels[0].tileRows = 120
