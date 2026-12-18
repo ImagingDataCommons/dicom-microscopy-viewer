@@ -13,6 +13,7 @@ const {
   _paletteBandToRgba,
   _paletteIndex,
   _perFrameRasterMaxResolution,
+  _rawLabelTile,
   PER_FRAME_OVERVIEW_HANDOFF_PX,
   PER_FRAME_OVERVIEW_HANDOFF_RATIO,
   PER_FRAME_OVERVIEW_MIN_PX,
@@ -616,5 +617,35 @@ describe('_perFrameRasterMaxResolution', () => {
     expect(_overviewStampExtent(frame, maxResolution, nativeSize)).toEqual(
       frame,
     )
+  })
+})
+
+describe('_rawLabelTile', () => {
+  const target = document.createElement('div')
+
+  it('passes the labels of a tile through', () => {
+    const pixelArray = new Uint8Array([0, 1, 2, 0])
+    const result = _rawLabelTile(
+      { pixelArray, rows: 2, columns: 2, bitsAllocated: 8 },
+      target,
+    )
+    expect(result).toEqual({ labels: pixelArray, width: 2, height: 2 })
+  })
+
+  it('gives a tile of only background as one pixel of label 0', () => {
+    const result = _rawLabelTile(
+      { pixelArray: new Uint16Array(4), rows: 2, columns: 2, bitsAllocated: 16 },
+      target,
+    )
+    expect(result).toEqual({
+      labels: new Uint16Array(1),
+      width: 1,
+      height: 1,
+      uniform: true,
+    })
+  })
+
+  it('keeps a missing frame empty', () => {
+    expect(_rawLabelTile({ isEmpty: true }, target)).toEqual({ isEmpty: true })
   })
 })
