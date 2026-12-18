@@ -1,3 +1,4 @@
+import { logger } from './logger.js'
 import { _generateUID } from './utils.js'
 
 const _coordinates = Symbol('coordinates')
@@ -108,7 +109,7 @@ class Point extends Scoord3D {
       )
     }
     if (options.coordinates.some((c) => c < 0)) {
-      console.warn('coordinates of Point are negative numbers')
+      logger.warn('coordinates of Point are negative numbers')
     }
     super({
       coordinates: options.coordinates,
@@ -157,7 +158,7 @@ class Multipoint extends Scoord3D {
       )
     }
     if (options.coordinates.find((c) => c.some((item) => item < 0))) {
-      console.warn('coordinates of Multipoint contain negative numbers')
+      logger.warn('coordinates of Multipoint contain negative numbers')
     }
     super({
       coordinates: options.coordinates,
@@ -198,7 +199,7 @@ class Polyline extends Scoord3D {
       )
     }
     if (options.coordinates.find((c) => c.some((item) => item < 0))) {
-      console.warn('coordinates of Polyline contain negative numbers')
+      logger.warn('coordinates of Polyline contain negative numbers')
     }
     super({
       coordinates: options.coordinates,
@@ -239,7 +240,7 @@ class Polygon extends Scoord3D {
       )
     }
     if (options.coordinates.find((c) => c.some((item) => item < 0))) {
-      console.warn('coordinates of Polygon contain negative numbers')
+      logger.warn('coordinates of Polygon contain negative numbers')
     }
     // Note: the POLYGON GraphicType value for ANN specifies that the
     // first and last points are implicitly joined, so the first point
@@ -299,7 +300,7 @@ class Ellipsoid extends Scoord3D {
       )
     }
     if (options.coordinates.find((c) => c.some((item) => item < 0))) {
-      console.warn('coordinates of Ellipsoid contain negative numbers')
+      logger.warn('coordinates of Ellipsoid contain negative numbers')
     }
     super({
       coordinates: options.coordinates,
@@ -347,7 +348,7 @@ class Ellipse extends Scoord3D {
       )
     }
     if (options.coordinates.find((c) => c.some((item) => item < 0))) {
-      console.warn('coordinates of Ellipse contain negative numbers')
+      logger.warn('coordinates of Ellipse contain negative numbers')
     }
     const firstAxis = [
       options.coordinates[0][0] - options.coordinates[1][0],

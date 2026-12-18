@@ -215,7 +215,7 @@ Errors follow one convention across `pyramid` and `viv`:
 
 How much of the work an abort cancels depends on the dicomweb-client version of the `client` you pass in:
 
-- With a version that supports the `request.signal` option (proposed in [dcmjs-org/dicomweb-client#144](https://github.com/dcmjs-org/dicomweb-client/pull/144), not released yet), the request that is actually sent is aborted (also when `requestHooks` replace the XMLHttpRequest), it is not reported to the client's `errorInterceptor`, and request hooks receive the signal as `metadata.signal` (e.g. to cancel a scheduled retry).
+- With dicomweb-client 0.12.0 or later, which supports the `request.signal` option ([dcmjs-org/dicomweb-client#144](https://github.com/dcmjs-org/dicomweb-client/pull/144)), the request that is actually sent is aborted (also when `requestHooks` replace the XMLHttpRequest), it is not reported to the client's `errorInterceptor`, and request hooks receive the signal as `metadata.signal` (e.g. to cancel a scheduled retry).
 - With dicomweb-client 0.11, the XMLHttpRequest is aborted and not reported to the `errorInterceptor`, unless a request hook replaces the XMLHttpRequest or re-sends it later (e.g. a retry hook).
 - With older versions, which ignore request options, the request still completes in the background; only the promise rejects early.
 

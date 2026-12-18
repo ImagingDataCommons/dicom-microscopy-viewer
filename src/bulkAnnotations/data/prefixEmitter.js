@@ -11,6 +11,8 @@
  * instead of silently reporting a truncated group as complete).
  */
 
+import { logger } from '../../logger.js'
+
 /**
  * @typedef {Int32Array | Float32Array} StreamableBulkGraphicArray
  */
@@ -26,7 +28,7 @@
  */
 
 function debugLog(message, details) {
-  console.debug(`[bulkAnnotations] ${message}`, details)
+  logger.debug(`[bulkAnnotations] ${message}`, details)
 }
 
 async function yieldToBrowser() {
@@ -77,7 +79,7 @@ export function assertBulkStreamElementCount(options) {
       break
     }
   }
-  console.warn(
+  logger.warn(
     `[bulkAnnotations] bulk coordinate stream ended short: got ${finalElementCount} elements but graphicIndex requires at least ${requiredMinElements}; only ~${completeAnnotations}/${numberOfAnnotations} annotations are complete (route ${route}). Falling back instead of reporting a truncated group as complete.`,
   )
   throw new Error(

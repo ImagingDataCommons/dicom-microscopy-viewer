@@ -62,7 +62,7 @@ function initialize(data) {
  */
 export function registerTaskHandler(taskHandler) {
   if (taskHandlers[taskHandler.taskType]) {
-    console.info(
+    logger.info(
       'attempt to register duplicate task handler "',
       taskHandler.taskType,
       '"',
@@ -95,7 +95,7 @@ function loadWebWorkerTask(data) {
  */
 self.onmessage = (msg) => {
   if (!msg.data.taskType) {
-    console.info(msg.data)
+    logger.info(msg.data)
     return
   }
 
@@ -125,7 +125,7 @@ self.onmessage = (msg) => {
   if (taskHandlers[msg.data.taskType]) {
     const postFailed = (error) => {
       const message = error?.message ?? String(error)
-      console.error(`task "${msg.data.taskType}" failed: ${message}`)
+      logger.error(`task "${msg.data.taskType}" failed: ${message}`)
       self.postMessage({
         taskType: msg.data.taskType,
         status: 'failed',

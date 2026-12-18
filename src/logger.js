@@ -219,6 +219,13 @@ export class Logger {
     }
   }
 
+  /** Informational messages: the LOG level, emitted with console.info. */
+  info(...args) {
+    if (this.shouldLog(LogLevel.LOG)) {
+      console.info(...args)
+    }
+  }
+
   warn(...args) {
     if (this.shouldLog(LogLevel.WARN)) {
       console.warn(...args)

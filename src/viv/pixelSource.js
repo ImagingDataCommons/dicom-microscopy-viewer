@@ -1,3 +1,4 @@
+import { logger } from '../logger.js'
 import { _typedArrays } from '../volumeImageReader.js'
 import { _downsampleQuadrants } from './downsample.js'
 
@@ -256,7 +257,7 @@ class _PixelSource {
    */
   onTileError(error) {
     if (error !== SIGNAL_ABORTED) {
-      console.error('Failed to load tile:', error)
+      logger.error('Failed to load tile:', error)
     }
   }
 

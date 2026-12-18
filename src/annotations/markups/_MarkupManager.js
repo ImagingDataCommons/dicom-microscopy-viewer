@@ -14,6 +14,7 @@ import Stroke from 'ol/style/Stroke'
 import Style from 'ol/style/Style'
 
 import Enums from '../../enums'
+import { logger } from '../../logger.js'
 import { coordinateWithOffset } from '../../scoord3dUtils'
 import { _getUnitSuffix, _toCssColor } from '../../utils'
 import defaultStyles from '../styles'
@@ -404,12 +405,12 @@ class _MarkupManager {
 
     const id = feature.getId()
     if (!id) {
-      console.warn('Failed to create markup, feature id not found')
+      logger.warn('Failed to create markup, feature id not found')
       return
     }
 
     if (this.has(id)) {
-      console.warn('Markup for feature already exists', id)
+      logger.warn('Markup for feature already exists', id)
       this._drawLink(feature)
       this._wireInternalEvents(feature)
       this._styleTooltip(feature)
@@ -781,13 +782,13 @@ class _MarkupManager {
     const id = feature.getId()
 
     if (!id) {
-      console.warn('Failed attempt to update markup, feature with empty id')
+      logger.warn('Failed attempt to update markup, feature with empty id')
       return
     }
 
     const markup = this.get(id)
     if (!markup) {
-      console.warn('No markup found for given feature')
+      logger.warn('No markup found for given feature')
       return
     }
 
