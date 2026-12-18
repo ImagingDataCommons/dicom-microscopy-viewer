@@ -9,6 +9,9 @@
     "includes": [
       "src/**/*.js",
       "config/**/*.js",
+      "e2e/**/*.js",
+      "e2e/**/*.mjs",
+      "playwright.config.mjs",
       "!src/__mocks__",
       "!src/dictionary.js",
       "!src/**/*.test.js"

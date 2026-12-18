@@ -283,6 +283,18 @@ Run tests:
 pnpm run test
 ```
 
+Run the end-to-end tests (`e2e/`). They open public slides and derived data
+from the [IDC](https://imaging.datacommons.cancer.gov/) DICOMweb proxy in
+Chromium, so they need network access and a build (`pnpm run build`). Each
+derived data type drawn with deck.gl is compared with the same data drawn
+by the last release (`dmv-baseline`, OpenLayers renderers), and the viewer
+API for it (show, hide, style, remove) is exercised:
+
+```bash
+pnpm exec playwright install chromium
+pnpm run test:e2e
+```
+
 Build the API documentation:
 
 ```bash
@@ -295,6 +307,7 @@ Useful scripts:
 | ------- | ----------- |
 | `pnpm run build` | Build the library |
 | `pnpm run test` | Run the test suite |
+| `pnpm run test:e2e` | Run the end-to-end tests (needs a build and network access) |
 | `pnpm run generateDocs` | Generate API documentation |
 | `pnpm run lint` | Check for lint issues |
 | `pnpm run lint:fix` | Auto-fix lint issues |
