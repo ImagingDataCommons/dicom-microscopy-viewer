@@ -1,9 +1,13 @@
 <!--
 Thank you for contributing to dicom-microscopy-viewer!
 
-Fill in every section. The "PR description" check fails while the title is not
-in semantic-release style, a section is empty or a checklist item is unchecked.
-Open the pull request as a draft while it is not ready for review.
+Title: semantic-release style, e.g. `fix(viewer): keep the overview in sync`,
+since it becomes the squash commit title.
+
+Fill in every section that is not optional and check every item. The "PR
+description" check fails until then; open the pull request as a draft while it
+is not ready for review. AI tools are welcome, but leave out tool credits (see
+CONTRIBUTING).
 -->
 
 ### Context
@@ -32,12 +36,11 @@ How did you verify the change, and how can reviewers?
 ### Checklist
 
 <!--
-Check every item; when one does not apply, say why in the section above it.
+Check every item; when one does not apply, check it and add a note after it,
+e.g. "(no docs describe this)".
 -->
 
-- [ ] The title is in semantic-release style (e.g. `fix(viewer): keep the overview in sync`), since it becomes the squash commit title
 - [ ] `pnpm run lint` and `pnpm run test` pass
 - [ ] Tests cover the change, or Testing explains why not
 - [ ] Default behavior is unchanged: new behavior is opt-in through an option or the API, or Changes explains why the default changes
 - [ ] Docs (README, JSDoc, types) are updated, or nothing they describe changed
-- [ ] Commits and this description don't credit AI tools (see CONTRIBUTING)
