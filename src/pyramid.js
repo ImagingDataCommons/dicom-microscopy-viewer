@@ -890,12 +890,36 @@ function _sharedLabelmapTile(sharedTiles, key, retrieve) {
 }
 
 /**
+ * Draw an RGB tile on a canvas, for rendering without WebGL.
+ *
+ * @param {Object} tile - Tile (see `_retrieveTile`)
+ * @param {string} [colorSpace] - "srgb" or "display-p3"
+ * @returns {HTMLCanvasElement}
+ * @private
+ */
+function _tileToCanvas({ pixelArray, columns, rows }, colorSpace) {
+  const image = new ImageData(columns, rows, { colorSpace })
+  for (let i = 0, j = 0; i < pixelArray.length; i += 3, j += 4) {
+    image.data[j] = pixelArray[i]
+    image.data[j + 1] = pixelArray[i + 1]
+    image.data[j + 2] = pixelArray[i + 2]
+    image.data[j + 3] = 255
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = columns
+  canvas.height = rows
+  canvas.getContext('2d').putImageData(image, 0, 0)
+  return canvas
+}
+
+/**
  * Create the tile load function of an OpenLayers DataTile source.
  *
  * @param {Object} options
  * @param {number} [options.labelmapSegmentNumber] - LABELMAP segment to mask
  * @param {Map<string, Object>} [options.labelmapTileCache] - Tiles of
  *   the LABELMAP instance, shared by all of its segments
+ * @param {boolean} [options.asCanvas=false] - Load color tiles as canvases
  * @private
  */
 function _createTileLoadFunction({
@@ -907,6 +931,7 @@ function _createTileLoadFunction({
   targetElement,
   labelmapSegmentNumber,
   labelmapTileCache,
+  asCanvas = false,
 }) {
   /** OpenLayers calls the loader as (z, column, row). */
   return async (z, column, row) => {
@@ -943,7 +968,7 @@ function _createTileLoadFunction({
       const tile = await shared.tile
       const reportsProgress = shared.isOwner
       if (tile.isEmpty) {
-        return tile.pixelArray
+        return asCanvas ? _tileToCanvas(tile, iccOutputType) : tile.pixelArray
       }
 
       const { pixelArray, samplesPerPixel, bitsAllocated } = tile
@@ -996,7 +1021,7 @@ function _createTileLoadFunction({
       }
       if (samplesPerPixel === 3 && bitsAllocated === 8) {
         /** Rendering of color images requires unsigned 8-bit integers */
-        return pixelArray
+        return asCanvas ? _tileToCanvas(tile, iccOutputType) : pixelArray
       }
       /** Rendering of grayscale images requires floating point values */
       return new Float32Array(
