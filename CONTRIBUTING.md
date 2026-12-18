@@ -48,3 +48,11 @@ To test DMV changes inside [Slim](https://github.com/ImagingDataCommons/slim) wi
 2. In Slim: `pnpm link dicom-microscopy-viewer` and `pnpm run start`
 
 See Slim's README section *Linking Slim to a Local dicom-microscopy-viewer Library* for details and troubleshooting. Do not add `link:` entries to `package.json` — the `pnpm link` commands are sufficient.
+
+## AI tools
+
+Using AI tools is fine, but commit messages, pull request titles and pull request descriptions must not credit them: no "Generated with" lines that name a tool, no co-author trailers for AI tools, and no links to AI tool sessions.
+
+- The `commit-msg` hook rejects such commits locally, and the "No AI attribution" check fails pull requests that contain them.
+- To fix a pull request, edit its title or description on GitHub, or reword the commits (`git rebase -i`) and push with `--force-with-lease`.
+- Claude Code reads `.claude/settings.json`, which turns its attribution off. Cursor reads `.cursor/rules/no-ai-attribution.mdc`.
