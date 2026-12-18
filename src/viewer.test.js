@@ -1120,6 +1120,12 @@ describe.each(testCases)('test viewer API for segments of "$name"', ({
   })
 
   it('should limit a tiled segment layer to where the segment has frames', () => {
+    /** The OpenLayers path, which deck.gl replaces by default */
+    viewer = new dmv.viewer.VolumeImageViewer({
+      client: {},
+      metadata: inputs.images,
+      segmentationRenderer: 'openlayers'
+    })
     const map = viewer.getMap()
     const before = new Set(map.getLayers().getArray())
     inputs.segmentations.forEach(metadata => {
@@ -1154,6 +1160,12 @@ describe.each(testCases)('test viewer API for segments of "$name"', ({
   })
 
   it('should make a LABELMAP tile without the segment empty, not an error', () => {
+    /** The OpenLayers path, which deck.gl replaces by default */
+    viewer = new dmv.viewer.VolumeImageViewer({
+      client: {},
+      metadata: inputs.images,
+      segmentationRenderer: 'openlayers'
+    })
     const { EmptyLabelmapTileError } = require('./pyramid.js')
     inputs.segmentations.forEach(metadata => {
       viewer.addSegments(metadata)
