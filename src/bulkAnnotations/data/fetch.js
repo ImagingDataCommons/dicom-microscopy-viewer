@@ -109,6 +109,11 @@ export async function fetchGraphicDataForGroup(options) {
           numberOfAnnotations,
           signal,
           retrieveBulkData: toRangeRetriever(client),
+          /**
+           * Small ranges, one request each, only pay off when partial data is
+           * drawn as it arrives (`onPrefix`); otherwise fetch in few requests
+           */
+          rangeChunkBytes: onPrefix != null ? undefined : 64 * 1024 * 1024,
           onPrefix,
           onProgress,
         })

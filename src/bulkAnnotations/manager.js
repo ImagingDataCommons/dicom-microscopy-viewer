@@ -14,6 +14,7 @@ import {
   getCommonZCoordinate,
   getCoordinateDimensionality,
 } from '../annotation.js'
+import { CustomError, errorTypes } from '../customError.js'
 import { DECK_SOURCE_ORDER } from '../deckOverlay.js'
 import publish from '../eventPublisher.js'
 import EVENTS from '../events.js'
@@ -341,7 +342,12 @@ export class BulkAnnotationManager {
     const sharedOverlay = this._getDeckOverlay()
     if (sharedOverlay != null) {
       if (!(await sharedOverlay.ensureReady())) {
-        this._overlayReady = true
+        if (sharedOverlay._noTarget) {
+          /** Not rendered into a container yet: try again on retryOverlay() */
+          this._overlayInitPromise = null
+        } else {
+          this._overlayReady = true
+        }
         return
       }
       this._sharedOverlay = sharedOverlay
@@ -383,6 +389,21 @@ export class BulkAnnotationManager {
     map.addLayer(this._olLayer)
     this._listenForViewChanges(map)
     this._overlayReady = true
+  }
+
+  /**
+   * Create the overlay if that failed because the map had no target yet,
+   * and draw the groups shown meanwhile. Called once the viewer is rendered.
+   */
+  retryOverlay() {
+    if (this._overlayReady) {
+      return
+    }
+    for (const g of this._groups.values()) {
+      if (g.visible) {
+        this.showAnnotationGroup(g.annotationGroup.uid)
+      }
+    }
   }
 
   /**
@@ -905,6 +926,13 @@ export class BulkAnnotationManager {
           return
         }
         logger.error('[bulkAnnotations] hydrate failed', uid, error)
+        this._errorInterceptor(
+          new CustomError(
+            errorTypes.VISUALIZATION,
+            'Failed to retrieve bulk annotations of annotation group ' +
+              `"${uid}": ${error?.message || String(error)}`,
+          ),
+        )
         const container = this._getContainer()
         if (container) {
           publish(container, EVENTS.LOADING_ERROR, {
@@ -918,6 +946,11 @@ export class BulkAnnotationManager {
   async _hydrateGroup(uid) {
     const g = this._groups.get(uid)
     if (g == null || !g.visible) {
+      return
+    }
+    if (g.hydrated) {
+      /** Shown again before an earlier queued hydrate ran: it has the data */
+      this._rebuildLayersForGroup(g)
       return
     }
     g.hydrateGeneration += 1

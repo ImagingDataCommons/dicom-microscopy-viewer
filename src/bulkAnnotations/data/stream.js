@@ -644,8 +644,17 @@ async function streamBulkGraphicDataViaClientRanges(options) {
     })
   }
 
+  /**
+   * Sized from what arrived, not from the chunk size: a group smaller than
+   * one chunk must not allocate several chunks; ensureCapacity grows it
+   */
   let payload = new Uint8Array(
-    Math.max(rangeChunkBytes * 4, firstChunk.byteLength),
+    Math.max(
+      1,
+      firstChunk.byteLength >= rangeChunkBytes
+        ? firstChunk.byteLength * 2
+        : firstChunk.byteLength,
+    ),
   )
   let payloadLen = 0
   let loadedBytes = 0
