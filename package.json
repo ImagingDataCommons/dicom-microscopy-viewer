@@ -34,6 +34,7 @@
   "exports": {
     ".": {
       "types": "./types/index.d.ts",
+      "import": "./dist/esm/dicomMicroscopyViewer.min.js",
       "default": "./dist/dicomMicroscopyViewer.bundle.min.js"
     },
     "./dist/dynamic-import/dicomMicroscopyViewer.min.js": {
@@ -91,7 +92,7 @@
   },
   "scripts": {
     "test": "jest --silent && tsc -p types",
-    "build": "pnpm run webpack:bundle && pnpm run webpack:dynamic-import",
+    "build": "pnpm run webpack:bundle && pnpm run webpack:dynamic-import && pnpm run webpack:esm",
     "prepublishOnly": "pnpm run build",
     "generateStaticSite": "pnpm run build && cp -R ./dist ./examples",
     "generateDocs": "jsdoc -c ./jsdoc_conf.json",
@@ -103,6 +104,7 @@
     "clean:dist": "rm -rf ./dist",
     "webpack:dynamic-import": "webpack --progress --config ./config/webpack/webpack-dynamic-import",
     "webpack:bundle": "webpack --progress --config ./config/webpack/webpack-bundle",
+    "webpack:esm": "webpack --progress --config ./config/webpack/webpack-esm",
     "webpack:dynamic-import:watch": "webpack --progress --watch --config ./config/webpack/webpack-dynamic-import",
     "webpack:watch": "webpack --progress --watch  --config ./config/webpack/webpack-bundle",
     "prepare": "node ./scripts/prepare.mjs",
