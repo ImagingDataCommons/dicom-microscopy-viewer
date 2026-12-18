@@ -4140,6 +4140,12 @@ class VolumeImageViewer {
     const projection = view.getProjection()
     view.fit(projection.getExtent(), { size: this[_map].getSize() })
     this[_updateOverviewMapSize]()
+    /**
+     * deck.gl overlays need the map's target: draw those shown before the
+     * viewer was rendered
+     */
+    this._labelmapDeckLayers?._changed()
+    this[_bulkAnnotationManager]?.retryOverlay()
 
     if (this[_controls].overview && this[_overviewMap]) {
       /** Style overview element (overriding Openlayers CSS "ol-overviewmap") */
@@ -5694,6 +5700,16 @@ class VolumeImageViewer {
       this._labelmapDeckLayers = new LabelmapDeckLayers({
         map: this[_map],
         overlay: this._getDeckOverlay(),
+        /** As the OpenLayers layers report a tile that failed to load */
+        onTileError: (instance, error) => {
+          const kind = instance.float ? 'parametric map' : 'segmentation'
+          this[_options].errorInterceptor(
+            new CustomError(
+              errorTypes.VISUALIZATION,
+              `error loading tile of ${kind} "${instance.key}": ${error?.message || String(error)}`,
+            ),
+          )
+        },
       })
     }
     return this._labelmapDeckLayers
@@ -5873,7 +5889,7 @@ class VolumeImageViewer {
         getContainer: () =>
           this[_container] || this[_map]?.getTargetElement?.() || null,
         onError: (error) => {
-          console.error('[deckOverlay] deck error', error)
+          logger.error('[deckOverlay] deck error', error)
         },
       })
     }

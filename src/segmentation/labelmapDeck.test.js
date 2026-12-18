@@ -408,3 +408,161 @@ describe('sparse instances', () => {
     expect(layers.queue).toHaveLength(3)
   })
 })
+
+/** A device whose textures record whether they were destroyed */
+function fakeDevice() {
+  return {
+    createTexture: jest.fn(() => {
+      const texture = { destroyed: false }
+      texture.destroy = () => {
+        texture.destroyed = true
+      }
+      return texture
+    }),
+  }
+}
+
+/** A loaded tile of `instance` with its texture uploaded */
+function loadedTile(layers, instance, x) {
+  const tile = layers._getTile(instance, 1, x, 0, true)
+  layers._onTileLoaded(tile, {
+    labels: new Uint8Array(4).fill(1),
+    width: 2,
+    height: 2,
+  })
+  layers._ensureTexture(tile)
+  return tile
+}
+
+describe('instance lifetime', () => {
+  it('frees an instance with the last stand-in layer drawing through it', () => {
+    const { layers } = createLayers()
+    layers.device = fakeDevice()
+    const instance = createInstance(layers)
+    const first = createLabelProxyLayer(layers, instance, 1, {
+      opacity: 1,
+      color: [1, 2, 3],
+    })
+    const second = createLabelProxyLayer(layers, instance, 2, {
+      opacity: 1,
+      color: [4, 5, 6],
+    })
+    const tile = loadedTile(layers, instance, 0)
+    const { texture } = tile
+    layers._uploadLut(instance)
+    const lutTexture = instance.lutTexture
+
+    first.dispose()
+    expect(layers.instances.get('series-1')).toBe(instance)
+    expect(texture.destroyed).toBe(false)
+
+    second.dispose()
+    expect(layers.instances.has('series-1')).toBe(false)
+    expect(texture.destroyed).toBe(true)
+    expect(lutTexture.destroyed).toBe(true)
+    expect(layers.textures.size).toBe(0)
+    expect(layers.resident.size).toBe(0)
+  })
+
+  it('frees the textures of an instance added again under the same key', () => {
+    const { layers } = createLayers()
+    layers.device = fakeDevice()
+    const before = createInstance(layers)
+    const { texture } = loadedTile(layers, before, 0)
+    const after = createInstance(layers)
+    expect(layers.instances.get('series-1')).toBe(after)
+    expect(texture.destroyed).toBe(true)
+    expect(layers.textures.size).toBe(0)
+  })
+
+  it('drops a tile whose load ends after its instance was removed', () => {
+    const { layers } = createLayers()
+    layers.device = fakeDevice()
+    const instance = createInstance(layers)
+    const tile = layers._getTile(instance, 1, 0, 0, true)
+    layers.removeInstance('series-1')
+    layers._onTileLoaded(tile, {
+      labels: new Uint8Array(4),
+      width: 2,
+      height: 2,
+    })
+    expect(tile.state).toBe('removed')
+    expect(layers.resident.size).toBe(0)
+  })
+
+  it('keeps a bounded number of loaded tiles, least recently used out first', () => {
+    const { layers } = createLayers()
+    layers.device = fakeDevice()
+    const instance = createInstance(layers)
+    const tiles = []
+    for (let x = 0; x < 1030; x++) {
+      tiles.push(loadedTile(layers, instance, x))
+    }
+    expect(layers.resident.size).toBe(1024)
+    /** The oldest were dropped with their labels and textures */
+    expect(tiles[0].labels).toBeNull()
+    expect(tiles[0].texture).toBeNull()
+    expect(instance.tiles.has(tiles[0].tileKey)).toBe(false)
+    expect(tiles[1029].labels).not.toBeNull()
+  })
+
+  it('reports a tile that failed to load', async () => {
+    const overlay = {
+      addLayerSource: jest.fn(),
+      removeLayerSource: jest.fn(),
+      ensureReady: jest.fn(() => Promise.resolve(false)),
+      onDeviceInitialized: jest.fn(),
+      changed: jest.fn(),
+    }
+    const onTileError = jest.fn()
+    const layers = new LabelmapDeckLayers({
+      map: { render: jest.fn() },
+      overlay,
+      onTileError,
+    })
+    const error = new Error('retrieval failed')
+    const instance = layers.addInstance('series-1', {
+      tileGrid: new TileGrid({
+        extent: [0, -1024, 1024, 0],
+        origin: [0, 0],
+        resolutions: [4, 1],
+        tileSize: 256,
+      }),
+      extent: [0, -1024, 1024, 0],
+      loader: jest.fn(() => Promise.reject(error)),
+    })
+    layers.frameId = 1
+    const tile = layers._getTile(instance, 1, 0, 0, true)
+    tile.wanted = 1
+    layers._pump()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(tile.state).toBe('error')
+    expect(onTileError).toHaveBeenCalledWith(instance, error)
+  })
+
+  it('asks for the overlay again when a segment is shown later', () => {
+    const { layers, overlay } = createLayers()
+    const instance = createInstance(layers)
+    overlay.ensureReady.mockClear()
+    layers._overlayPending = false
+    layers.setLabel(instance, 1, { visible: true })
+    expect(overlay.ensureReady).toHaveBeenCalled()
+  })
+})
+
+describe('collapsed windows', () => {
+  it('maps a window of width 1 to a step at its center', () => {
+    const colormap = [
+      [0, 0, 0, 0],
+      [255, 0, 0, 1],
+    ]
+    const table = paletteValueTable({
+      colormap,
+      windowCenter: 0.5,
+      windowWidth: 1,
+    })
+    expect(Array.from(table.slice(0, 4))).toEqual([0, 0, 0, 0])
+    expect(Array.from(table.slice(4, 8))).toEqual([255, 0, 0, 255])
+    expect(Array.from(table.slice(255 * 4, 256 * 4))).toEqual([255, 0, 0, 255])
+  })
+})

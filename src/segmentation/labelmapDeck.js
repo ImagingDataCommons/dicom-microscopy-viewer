@@ -27,12 +27,15 @@ import {
 import { importLazyChunk } from '../bulkAnnotations/lazyImport.js'
 import { rotationModelMatrix } from '../bulkAnnotations/viewState.js'
 import { DECK_SOURCE_ORDER } from '../deckOverlay.js'
+import { logger } from '../logger.js'
 import { _overviewStampExtent } from '../pyramid.js'
 
 /** Tiles loading at once, over all instances */
 const MAX_LOADING = 24
 /** Label tiles kept on the GPU, over all instances */
 const MAX_TEXTURES = 768
+/** Loaded tiles whose labels are kept, over all instances */
+const MAX_RESIDENT_TILES = 1024
 
 const uniformBlock = `\
 uniform labelmapUniforms {
@@ -214,8 +217,11 @@ void main(void) {
     value = valueAt(ivec2(vUv * vec2(size)), size);
   }
   float maxIndex = labelmap.paletteSize - 1.0;
-  float position =
-    (value - labelmap.windowMin) / (labelmap.windowMax - labelmap.windowMin);
+  float width = labelmap.windowMax - labelmap.windowMin;
+  /** A collapsed window is a step at its value, not a division by zero */
+  float position = width > 0.0
+    ? (value - labelmap.windowMin) / width
+    : (value < labelmap.windowMin ? 0.0 : 1.0);
   float index = clamp(floor(position * maxIndex + 0.5), 0.0, maxIndex);
   vec4 color = texelFetch(paletteTexture, ivec2(int(index), 0), 0);
   if (color.a == 0.0) {
@@ -268,7 +274,16 @@ export function paletteValueTable({ colormap, windowCenter, windowWidth }) {
   const maxIndex = colormap.length - 1
   const table = new Uint8Array(256 * 4)
   for (let value = 0; value < 256; value++) {
-    const position = (value - (windowCenter - 0.5)) / (windowWidth - 1) + 0.5
+    /**
+     * A window of width 1 or less is a step at its center (DICOM linear
+     * VOI), not a division by zero
+     */
+    const position =
+      windowWidth > 1
+        ? (value - (windowCenter - 0.5)) / (windowWidth - 1) + 0.5
+        : value <= windowCenter - 0.5
+          ? 0
+          : 1
     const index = Math.min(
       maxIndex,
       Math.max(0, Math.round(position * maxIndex)),
@@ -486,10 +501,13 @@ export class LabelmapDeckLayers {
    * @param {Object} options
    * @param {import('ol/Map').default} options.map
    * @param {import('../deckOverlay.js').SharedDeckOverlay} options.overlay
+   * @param {function(Object, Error): void} [options.onTileError] - Called
+   *   with the instance and the error when one of its tiles fails to load
    */
-  constructor({ map, overlay }) {
+  constructor({ map, overlay, onTileError }) {
     this.map = map
     this.overlay = overlay
+    this.onTileError = onTileError
     /** @type {Map<string, Object>} */
     this.instances = new Map()
     this.device = null
@@ -498,15 +516,15 @@ export class LabelmapDeckLayers {
     this.queue = []
     /** @type {Map<string, Object>} key -> tile with a texture, LRU order */
     this.textures = new Map()
+    /** @type {Map<string, Object>} key -> loaded tile (labels kept), LRU order */
+    this.resident = new Map()
     this.frameStats = { tiles: 0, layers: 0 }
 
     overlay.addLayerSource('labelmap-segments', {
       order: DECK_SOURCE_ORDER.segmentations,
       getLayers: (frameState) => this.getLayers(frameState),
     })
-    overlay.ensureReady().catch((error) => {
-      console.error('[labelmapDeck] deck overlay failed', error)
-    })
+    this._ensureOverlay()
     overlay.onDeviceInitialized((device) => {
       this.device = device
       for (const instance of this.instances.values()) {
@@ -520,13 +538,35 @@ export class LabelmapDeckLayers {
         this._changed()
       },
       (error) => {
-        console.error('[labelmapDeck] failed to load deck.gl', error)
+        logger.error('[labelmapDeck] failed to load deck.gl', error)
       },
     )
   }
 
+  /**
+   * Create the shared overlay if it does not exist yet. It cannot before the
+   * map has a target, so this is tried again whenever something changes.
+   *
+   * @private
+   */
+  _ensureOverlay() {
+    if (this._disposed || this.overlay.deck != null || this._overlayPending) {
+      return
+    }
+    this._overlayPending = true
+    this.overlay
+      .ensureReady()
+      .catch((error) => {
+        logger.error('[labelmapDeck] deck overlay failed', error)
+      })
+      .finally(() => {
+        this._overlayPending = false
+      })
+  }
+
   /** Redraw the overlay on the next frame */
   _changed() {
+    this._ensureOverlay()
     this.overlay.changed()
     this.map.render()
   }
@@ -603,6 +643,11 @@ export class LabelmapDeckLayers {
       labels: new Map(),
       visibleCount: 0,
       tiles: new Map(),
+      /** Stand-in layers drawing through this instance */
+      refs: 0,
+    }
+    if (this.instances.has(key)) {
+      this.removeInstance(key)
     }
     if (frames != null) {
       /** A frame is a tile of its own: (0, index, 0) */
@@ -744,6 +789,41 @@ export class LabelmapDeckLayers {
     this._changed()
   }
 
+  /**
+   * Drop an instance with its tiles and textures.
+   *
+   * @param {string} key
+   */
+  removeInstance(key) {
+    const instance = this.instances.get(key)
+    if (instance == null) {
+      return
+    }
+    this.instances.delete(key)
+    for (const tile of instance.tiles.values()) {
+      this._evictTile(tile)
+      /** A load still running finds the tile detached and drops it */
+      tile.state = 'removed'
+    }
+    instance.tiles.clear()
+    instance.lutTexture?.destroy()
+    instance.lutTexture = null
+    this._changed()
+  }
+
+  /**
+   * One stand-in layer stops drawing through `instance`; the instance is
+   * removed with the last of them.
+   *
+   * @param {Object} instance
+   */
+  releaseInstance(instance) {
+    instance.refs = Math.max(0, instance.refs - 1)
+    if (instance.refs === 0 && this.instances.get(instance.key) === instance) {
+      this.removeInstance(instance.key)
+    }
+  }
+
   getLabel(instance, label) {
     return instance.labels.get(label)
   }
@@ -823,8 +903,12 @@ export class LabelmapDeckLayers {
         .then(
           (result) => this._onTileLoaded(tile, result),
           (error) => {
+            if (tile.state === 'removed') {
+              return
+            }
             tile.state = 'error'
-            console.warn('[labelmapDeck] tile failed', tile.key, error)
+            logger.warn('[labelmapDeck] tile failed', tile.key, error)
+            this.onTileError?.(tile.instance, error)
           },
         )
         .finally(() => {
@@ -840,6 +924,9 @@ export class LabelmapDeckLayers {
   }
 
   _onTileLoaded(tile, result) {
+    if (tile.state === 'removed') {
+      return
+    }
     if (result == null || result.isEmpty) {
       tile.state = 'empty'
       return
@@ -851,10 +938,59 @@ export class LabelmapDeckLayers {
       tile.present = presentLabels(tile.labels)
     }
     tile.state = 'loaded'
+    this._touch(tile)
+    this._trimResident()
+  }
+
+  /**
+   * Mark a loaded tile as recently used.
+   *
+   * @private
+   */
+  _touch(tile) {
+    this.resident.delete(tile.key)
+    this.resident.set(tile.key, tile)
+  }
+
+  /**
+   * Drop the least recently used loaded tiles, with their labels and
+   * textures, past MAX_RESIDENT_TILES; tiles drawn in this frame are kept.
+   *
+   * @private
+   */
+  _trimResident() {
+    for (const [key, tile] of this.resident) {
+      if (this.resident.size <= MAX_RESIDENT_TILES) {
+        return
+      }
+      if (tile.usedFrame !== undefined && tile.usedFrame === this.frameId) {
+        continue
+      }
+      this.resident.delete(key)
+      this._evictTile(tile)
+      tile.instance.tiles.delete(tile.tileKey)
+    }
+  }
+
+  /**
+   * Release a tile's texture and labels.
+   *
+   * @private
+   */
+  _evictTile(tile) {
+    if (tile.texture != null) {
+      tile.texture.destroy()
+      tile.texture = null
+    }
+    this.textures.delete(tile.key)
+    this.resident.delete(tile.key)
+    tile.labels = null
+    tile.present = null
   }
 
   /** Upload a loaded tile's labels, evicting the least recently used */
   _ensureTexture(tile) {
+    this._touch(tile)
     if (tile.texture != null) {
       this.textures.delete(tile.key)
       this.textures.set(tile.key, tile)
@@ -1129,11 +1265,13 @@ export class LabelmapDeckLayers {
   }
 
   dispose() {
+    this._disposed = true
     this.overlay.removeLayerSource('labelmap-segments')
     for (const tile of this.textures.values()) {
       tile.texture?.destroy()
     }
     this.textures.clear()
+    this.resident.clear()
     for (const texture of this.valueTextures?.values() ?? []) {
       texture.destroy()
     }
@@ -1158,6 +1296,7 @@ export class LabelmapDeckLayers {
  * @returns {Object}
  */
 export function createLabelProxyLayer(overlay, instance, label, options) {
+  instance.refs += 1
   overlay.setLabel(instance, label, {
     visible: false,
     opacity: options.opacity,
@@ -1180,7 +1319,10 @@ export function createLabelProxyLayer(overlay, instance, label, options) {
     on: () => {},
     un: () => {},
     changed: () => overlay.map.render(),
-    dispose: () => overlay.setLabel(instance, label, { visible: false }),
+    dispose: () => {
+      overlay.setLabel(instance, label, { visible: false })
+      overlay.releaseInstance(instance)
+    },
   }
 }
 
@@ -1196,6 +1338,7 @@ export function createLabelProxyLayer(overlay, instance, label, options) {
  * @returns {Object}
  */
 export function createValueTableProxyLayer(overlay, instance, options) {
+  instance.refs += 1
   overlay.setValueTable(instance, {
     visible: false,
     opacity: options.opacity,
@@ -1218,7 +1361,10 @@ export function createValueTableProxyLayer(overlay, instance, options) {
     on: () => {},
     un: () => {},
     changed: () => overlay.map.render(),
-    dispose: () => overlay.setValueTable(instance, { visible: false }),
+    dispose: () => {
+      overlay.setValueTable(instance, { visible: false })
+      overlay.releaseInstance(instance)
+    },
   }
 }
 
@@ -1231,6 +1377,7 @@ export function createValueTableProxyLayer(overlay, instance, options) {
  * @returns {Object}
  */
 export function createFloatMapProxyLayer(overlay, instance, style) {
+  instance.refs += 1
   overlay.setFloatStyle(instance, { ...style, visible: false })
   return {
     isLabelmapDeckProxy: true,
@@ -1250,6 +1397,9 @@ export function createFloatMapProxyLayer(overlay, instance, style) {
     on: () => {},
     un: () => {},
     changed: () => overlay.map.render(),
-    dispose: () => overlay.setFloatStyle(instance, { visible: false }),
+    dispose: () => {
+      overlay.setFloatStyle(instance, { visible: false })
+      overlay.releaseInstance(instance)
+    },
   }
 }

@@ -62,3 +62,62 @@ describe('SharedDeckOverlay', () => {
     expect(late).toHaveBeenCalledWith(device)
   })
 })
+
+describe('SharedDeckOverlay lifetime', () => {
+  const overlayModule = require('./bulkAnnotations/overlay.js')
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  function fakeDeck() {
+    const parent = { remove: jest.fn() }
+    return { props: { parent }, finalize: jest.fn() }
+  }
+
+  it('finalizes a Deck created after the overlay was disposed', async () => {
+    let resolveDeck
+    jest
+      .spyOn(overlayModule, 'createBulkAnnotationDeck')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveDeck = resolve
+          }),
+      )
+    const map = {
+      getTargetElement: () => ({}),
+      addLayer: jest.fn(),
+      removeLayer: jest.fn(),
+    }
+    const overlay = new SharedDeckOverlay({ getMap: () => map })
+    const ready = overlay.ensureReady()
+    overlay.dispose()
+    const deck = fakeDeck()
+    resolveDeck(deck)
+    expect(await ready).toBe(false)
+    expect(deck.finalize).toHaveBeenCalled()
+    expect(deck.props.parent.remove).toHaveBeenCalled()
+    expect(overlay.deck).toBeNull()
+    expect(map.addLayer).not.toHaveBeenCalled()
+  })
+
+  it('tries again once the map has a target', async () => {
+    const deck = fakeDeck()
+    jest
+      .spyOn(overlayModule, 'createBulkAnnotationDeck')
+      .mockImplementation(() => Promise.resolve(deck))
+    let target = null
+    const map = {
+      getTargetElement: () => target,
+      addLayer: jest.fn(),
+      removeLayer: jest.fn(),
+    }
+    const overlay = new SharedDeckOverlay({ getMap: () => map })
+    expect(await overlay.ensureReady()).toBe(false)
+    target = {}
+    expect(await overlay.ensureReady()).toBe(true)
+    expect(overlay.deck).toBe(deck)
+    expect(map.addLayer).toHaveBeenCalledTimes(1)
+  })
+})

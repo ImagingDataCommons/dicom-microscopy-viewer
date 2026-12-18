@@ -15,12 +15,12 @@
  */
 
 import Layer from 'ol/layer/Layer'
-
 import {
   createBulkAnnotationDeck,
   DECK_VIEW_ID,
   olViewStateToDeck,
 } from './bulkAnnotations/overlay.js'
+import { logger } from './logger.js'
 
 /** Above every OpenLayers layer DMV adds */
 export const DECK_OVERLAY_Z_INDEX = 1000
@@ -47,6 +47,8 @@ export class SharedDeckOverlay {
     this._sources = new Map()
     this._deviceCallbacks = []
     this._ready = null
+    /** Bumped by dispose(), so an init still running knows it is stale */
+    this._generation = 0
     this.deck = null
     this.device = null
     this.olLayer = null
@@ -59,23 +61,30 @@ export class SharedDeckOverlay {
    */
   ensureReady() {
     if (this._ready == null) {
-      this._ready = this._init()
+      const ready = this._init().then((isReady) => {
+        /**
+         * Without a map target there is nothing to draw on yet: let a later
+         * call try again (once the viewer is rendered into its container)
+         */
+        if (!isReady && this._noTarget && this._ready === ready) {
+          this._ready = null
+        }
+        return isReady
+      })
+      this._ready = ready
     }
     return this._ready
   }
 
   async _init() {
+    const generation = this._generation
     const map = this._getMap()
-    if (map == null) {
-      this._ready = null
+    const parent = map?.getTargetElement?.() || this._getContainer()
+    this._noTarget = map == null || parent == null
+    if (this._noTarget) {
       return false
     }
-    const parent = map.getTargetElement?.() || this._getContainer()
-    if (parent == null) {
-      this._ready = null
-      return false
-    }
-    this.deck = await createBulkAnnotationDeck({
+    const deck = await createBulkAnnotationDeck({
       parent,
       onError: this._onError,
       onDeviceInitialized: (device) => {
@@ -88,6 +97,12 @@ export class SharedDeckOverlay {
         this._getMap()?.render()
       },
     })
+    if (generation !== this._generation) {
+      /** Disposed while the Deck was created: release it right away */
+      _finalizeDeck(deck)
+      return false
+    }
+    this.deck = deck
     if (this.deck == null) {
       return false
     }
@@ -150,7 +165,7 @@ export class SharedDeckOverlay {
       try {
         layers.push(...(source.getLayers(frameState) ?? []))
       } catch (error) {
-        console.error('[deckOverlay] layer source failed', error)
+        logger.error('[deckOverlay] layer source failed', error)
       }
     }
     return layers
@@ -181,18 +196,31 @@ export class SharedDeckOverlay {
         /** already removed */
       }
     }
-    try {
-      /** createBulkAnnotationDeck gives the Deck a parent of its own */
-      const deckParent = this.deck?.props?.parent
-      this.deck?.finalize()
-      deckParent?.remove?.()
-    } catch (error) {
-      console.warn('[deckOverlay] Deck finalize failed', error)
-    }
+    _finalizeDeck(this.deck)
+    this._generation += 1
     this._sources.clear()
     this.deck = null
     this.device = null
     this.olLayer = null
     this._ready = null
+  }
+}
+
+/**
+ * Finalize a Deck and remove the parent createBulkAnnotationDeck gave it.
+ *
+ * @param {Object|null} deck
+ * @private
+ */
+function _finalizeDeck(deck) {
+  if (deck == null) {
+    return
+  }
+  try {
+    const deckParent = deck.props?.parent
+    deck.finalize()
+    deckParent?.remove?.()
+  } catch (error) {
+    logger.warn('[deckOverlay] Deck finalize failed', error)
   }
 }
