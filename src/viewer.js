@@ -1,13 +1,13 @@
 import 'ol/ol.css'
 import dcmjs from 'dcmjs'
-import { debounce, has } from 'lodash'
+import { has } from 'lodash'
 import Collection from 'ol/Collection'
 import { Zoom, ZoomSlider } from 'ol/control'
 import FullScreen from 'ol/control/FullScreen'
 import MousePosition from 'ol/control/MousePosition'
 import OverviewMap from 'ol/control/OverviewMap'
 import ScaleLine from 'ol/control/ScaleLine'
-import { createEmpty, extend, getCenter, getHeight, getWidth } from 'ol/extent'
+import { getCenter, getHeight, getWidth } from 'ol/extent'
 import Feature from 'ol/Feature'
 import OlPolygon, { fromExtent as polygonFromExtent } from 'ol/geom/Polygon'
 import { defaults as defaultInteractions } from 'ol/interaction'
@@ -27,7 +27,6 @@ import OlMap from 'ol/Map'
 import { unByKey } from 'ol/Observable'
 import Overlay from 'ol/Overlay'
 import Projection from 'ol/proj/Projection'
-import Cluster from 'ol/source/Cluster'
 import DataTileSource from 'ol/source/DataTile'
 import Static from 'ol/source/ImageStatic'
 import TileDebug from 'ol/source/TileDebug'
@@ -41,24 +40,10 @@ import Style from 'ol/style/Style'
 import TileState from 'ol/TileState'
 import TileGrid from 'ol/tilegrid/TileGrid'
 import View from 'ol/View'
-import {
-  _fetchGraphicData,
-  _fetchGraphicIndex,
-  // _fetchMeasurements,
-  _getCommonZCoordinate,
-  _getCoordinateDimensionality,
-  AnnotationGroup,
-} from './annotation.js'
+import { AnnotationGroup } from './annotation.js'
 import _AnnotationManager from './annotations/_AnnotationManager'
 import getExtendedROI from './bulkAnnotations/getExtendedROI'
-import {
-  getEllipseFeature,
-  getFeaturesFromBulkAnnotations,
-  getPointFeature,
-  getPolygonFeature,
-  getRectangleFeature,
-} from './bulkAnnotations/utils'
-import { getClusterStyleFunc } from './clusterStyles.js'
+import { BulkAnnotationManager } from './bulkAnnotations/manager.js'
 import {
   buildPaletteColorLookupTable,
   ColormapNames,
@@ -67,6 +52,7 @@ import {
   PaletteColorLookupTable,
 } from './color.js'
 import { CustomError, errorCodes, errorTypes } from './customError'
+import { SharedDeckOverlay } from './deckOverlay.js'
 import Enums from './enums'
 import publish from './eventPublisher'
 import EVENT from './events'
@@ -93,6 +79,7 @@ import {
   _perFrameRasterMaxResolution,
 } from './pyramid.js'
 import { ROI } from './roi.js'
+import { Point, Polygon, Polyline } from './scoord3d.js'
 import {
   _geometry2Scoord3d,
   _geometryCoordinates2scoord3dCoordinates,
@@ -103,6 +90,14 @@ import {
   getPixelSpacing,
 } from './scoord3dUtils'
 import { Segment } from './segment.js'
+import {
+  createFloatMapProxyLayer,
+  createLabelProxyLayer,
+  createValueTableProxyLayer,
+  frameTileIndex,
+  LabelmapDeckLayers,
+  paletteValueTable,
+} from './segmentation/labelmapDeck.js'
 import {
   _convertAreaFromMm,
   _convertLengthFromMm,
@@ -115,7 +110,6 @@ import {
   detectDisplayColorSpace,
   doContentItemsMatch,
   getContentItemNameCodedConcept,
-  rgb2hex,
 } from './utils.js'
 import webWorkerManager from './webWorker/webWorkerManager.js'
 
@@ -273,6 +267,10 @@ export function _replaceSourceKeepingTiles(map, item, source, isCleanedUp) {
 export function disposeLayer(layer, disposeSource = false) {
   logger.info('dispose layer:', layer)
   if (layer == null) {
+    return
+  }
+  if (layer.isLabelmapDeckProxy) {
+    layer.dispose()
     return
   }
 
@@ -480,6 +478,32 @@ function _getSegmentColormap(segment) {
 }
 
 /**
+ * The color a LABELMAP segment is drawn in: the palette entry its label maps
+ * to (the window maps the label to the last entry).
+ *
+ * @param {Object} segment
+ * @returns {number[]} RGB, 0-255
+ */
+function _getLabelmapSegmentColor(segment) {
+  const data = segment.style.paletteColorLookupTable.data
+  return data[data.length - 1].slice(0, 3)
+}
+
+/**
+ * The RGBA table a fractional segment's stored values are drawn through.
+ *
+ * @param {Object} segment
+ * @returns {Uint8Array} 256 x 4 RGBA
+ */
+function _getSegmentValueTable(segment) {
+  return paletteValueTable({
+    colormap: _getSegmentColormap(segment),
+    windowCenter: segment.style.windowCenter ?? 128,
+    windowWidth: segment.style.windowWidth ?? 256,
+  })
+}
+
+/**
  * Apply palette style to a segment's render layers. Per-frame ImageStatic
  * overlays bake the palette into the image; WebGL tile layers use setStyle.
  *
@@ -487,6 +511,14 @@ function _getSegmentColormap(segment) {
  * @param {Object} [paletteStyle] - WebGL palette style (ignored for ImageStatic)
  */
 function _applySegmentPaletteToLayers(segment, paletteStyle) {
+  if (segment.layer?.isLabelmapDeckProxy) {
+    if (segment.layer.setValueTable != null) {
+      segment.layer.setValueTable(_getSegmentValueTable(segment))
+    } else {
+      segment.layer.setColor(_getLabelmapSegmentColor(segment))
+    }
+    return
+  }
   if (segment.usePerFrameImages) {
     _refreshPerFrameSegmentImages(segment)
     _refreshPerFrameOverview(segment)
@@ -1147,6 +1179,31 @@ function _getColorPaletteStyleForTileLayer({
 }
 
 /**
+ * Draw a parametric map with the palette and limit values of its style.
+ *
+ * @param {Object} mapping
+ * @private
+ */
+function _applyParameterMappingPalette(mapping) {
+  const [lowerLimit, upperLimit] = mapping.style.limitValues
+  if (mapping.layer.setFloatStyle != null) {
+    mapping.layer.setFloatStyle({
+      palette: mapping.style.paletteColorLookupTable.data,
+      window: [lowerLimit, upperLimit],
+    })
+    return
+  }
+  const [windowCenter, windowWidth] = createWindow(lowerLimit, upperLimit)
+  mapping.layer.setStyle(
+    _getColorPaletteStyleForParametricMappingTileLayer({
+      windowCenter,
+      windowWidth,
+      colormap: mapping.style.paletteColorLookupTable.data,
+    }),
+  )
+}
+
+/**
  * Build OpenLayers style expression for coloring a WebGL TileLayer.
  *
  * @param {Object} styleOptions - Style options
@@ -1289,9 +1346,9 @@ const _isICCProfilesEnabled = Symbol('isICCProfilesEnabled')
 const _iccOutputType = Symbol('iccOutputType')
 const _iccProfiles = Symbol('iccProfiles')
 const _container = Symbol('container')
-const _highResSources = Symbol('highResSources')
-const _pointsSources = Symbol('pointsSources')
-const _clustersSources = Symbol('clustersSources')
+const _bulkAnnotationManager = Symbol('bulkAnnotationManager')
+/** The viewer's deck.gl overlay, shared by annotations and derived data */
+const _deckOverlay = Symbol('deckOverlay')
 const _segmentationInterpolate = Symbol('segmentationInterpolate')
 const _parametricMapInterpolate = Symbol('parametricMapInterpolate')
 const _mapViewResolutions = Symbol('mapViewResolutions')
@@ -1468,9 +1525,8 @@ class VolumeImageViewer {
     this[_isCleanedUp] = false
     this[_clients] = {}
     this[_iccProfiles] = []
-    this[_highResSources] = {}
-    this[_pointsSources] = {}
-    this[_clustersSources] = {}
+    this[_bulkAnnotationManager] = null
+    this[_deckOverlay] = null
     this[_segmentationInterpolate] = false
     this[_parametricMapInterpolate] = true
     this[_paletteDisplayGammaCorrectionEnabled] =
@@ -2679,6 +2735,25 @@ class VolumeImageViewer {
           }
         }
 
+        /** Merge deck.gl bulk-annotation CPU picks (pickable:false on layers). */
+        if (this[_bulkAnnotationManager] != null && event.coordinate) {
+          const hit = this[_bulkAnnotationManager].pickAtMapCoordinate(
+            event.coordinate,
+          )
+          if (hit != null) {
+            const record = this[_bulkAnnotationManager].getGroupRecord(
+              hit.annotationGroupUID,
+            )
+            const roi = this._buildBulkAnnotationROI(hit, record)
+            if (roi != null) {
+              featuresWithROIs.push({
+                feature: roi,
+                annotationGroupUID: hit.annotationGroupUID,
+              })
+            }
+          }
+        }
+
         publish(this[_map].getTargetElement(), EVENT.POINTER_MOVE, {
           features: featuresWithROIs,
           clientX: event.originalEvent?.clientX,
@@ -2753,18 +2828,37 @@ class VolumeImageViewer {
         const features = this[_map].getFeaturesAtPixel(event.pixel, {
           layerFilter: (layer) => !layer.get(SEGMENT_OVERVIEW_LAYER),
         })
-        const rois = features.map((feature) =>
-          this._getROIFromFeature(
-            feature,
-            this[_pyramid].metadata,
-            this[_affine],
-          ),
-        )
+        const rois = features
+          .map((feature) =>
+            this._getROIFromFeature(
+              feature,
+              this[_pyramid].metadata,
+              this[_affine],
+            ),
+          )
+          .filter(Boolean)
+
+        let bulkRoi = null
+        if (this[_bulkAnnotationManager] != null && event.coordinate) {
+          const hit = this[_bulkAnnotationManager].pickAtMapCoordinate(
+            event.coordinate,
+          )
+          if (hit != null) {
+            const record = this[_bulkAnnotationManager].getGroupRecord(
+              hit.annotationGroupUID,
+            )
+            bulkRoi = this._buildBulkAnnotationROI(hit, record)
+            if (bulkRoi != null) {
+              rois.push(bulkRoi)
+            }
+          }
+        }
 
         publish(this[_map].getTargetElement(), EVENT.VIEWPORT_CLICKED, {
           rois,
         })
 
+        let selected = false
         this[_map].forEachFeatureAtPixel(
           event.pixel,
           (feature) => {
@@ -2780,6 +2874,7 @@ class VolumeImageViewer {
                     this[_affine],
                   ),
                 )
+                selected = true
               }
               clickEvent = null
             }
@@ -2789,6 +2884,11 @@ class VolumeImageViewer {
             layerFilter: _isAnnotationFeatureLayer,
           },
         )
+
+        if (!selected && bulkRoi != null) {
+          publish(this[_map].getTargetElement(), EVENT.ROI_SELECTED, bulkRoi)
+          clickEvent = null
+        }
       }),
     )
   }
@@ -3508,17 +3608,7 @@ class VolumeImageViewer {
       if (!mapping.style.paletteColorLookupTable || !mapping.layer) {
         continue
       }
-      const [palWindowCenter, palWindowWidth] = createWindow(
-        mapping.style.limitValues[0],
-        mapping.style.limitValues[1],
-      )
-      mapping.layer.setStyle(
-        _getColorPaletteStyleForParametricMappingTileLayer({
-          windowCenter: palWindowCenter,
-          windowWidth: palWindowWidth,
-          colormap: mapping.style.paletteColorLookupTable.data,
-        }),
-      )
+      _applyParameterMappingPalette(mapping)
     }
 
     this._syncStackedDerivedLegendOverlays()
@@ -3575,6 +3665,10 @@ class VolumeImageViewer {
     segments.forEach((segment) => {
       const uid = segment.segment?.uid
       if (uid == null || segment.isAbsent) {
+        return
+      }
+      if (segment.layer?.isLabelmapDeckProxy) {
+        segment.layer.setInterpolate(interpolate)
         return
       }
       const wasVisible = segment.layer.getVisible() === true
@@ -3664,6 +3758,10 @@ class VolumeImageViewer {
     const mappings = Object.values(this[_mappings])
 
     mappings.forEach((mapping) => {
+      if (mapping.layer?.isLabelmapDeckProxy) {
+        mapping.layer.setInterpolate(this[_parametricMapInterpolate])
+        return
+      }
       const tileGrid = new TileGrid({
         extent: mapping.loaderParams.pyramid.extent,
         origins: mapping.loaderParams.pyramid.origins,
@@ -3843,6 +3941,20 @@ class VolumeImageViewer {
     if (typeof overviewMap?.setTarget === 'function') {
       overviewMap.setTarget(null)
     }
+    if (this[_bulkAnnotationManager] != null) {
+      this[_bulkAnnotationManager].cleanup()
+      this[_bulkAnnotationManager] = null
+    }
+    if (this._labelmapDeckLayers != null) {
+      this._labelmapDeckLayers.dispose()
+      this._labelmapDeckLayers = null
+    }
+    if (this[_deckOverlay] != null) {
+      this[_deckOverlay].dispose()
+      this[_deckOverlay] = null
+    }
+    this[_annotationGroups] = {}
+
     this[_iccOutputType]?.cleanup?.()
     this[_unsubscribeDisplayColorSpace]?.()
     this[_unsubscribeDisplayColorSpace] = undefined
@@ -3926,9 +4038,6 @@ class VolumeImageViewer {
     this[_segments] = {}
     this[_mappings] = {}
     this[_annotationGroups] = {}
-    this[_pointsSources] = {}
-    this[_highResSources] = {}
-    this[_clustersSources] = {}
     this[_retrievedBulkdata] = {}
     this[_iccProfiles] = []
     if (this[_workersRetained]) {
@@ -4031,6 +4140,14 @@ class VolumeImageViewer {
     const projection = view.getProjection()
     view.fit(projection.getExtent(), { size: this[_map].getSize() })
     this[_updateOverviewMapSize]()
+    /**
+     * deck.gl overlays need the map's target: draw those shown before the
+     * viewer was rendered
+     */
+    this._labelmapDeckLayers?._changed()
+    this[_bulkAnnotationManager]?.retryOverlay().catch((error) => {
+      logger.error('[bulkAnnotations] overlay retry failed', error)
+    })
 
     if (this[_controls].overview && this[_overviewMap]) {
       /** Style overview element (overriding Openlayers CSS "ol-overviewmap") */
@@ -4635,36 +4752,34 @@ class VolumeImageViewer {
    * @param {string} uid - Unique identifier of the region of interest or annotation group UID
    */
   zoomToROI(uid) {
-    const feature =
-      this[_drawingSource].getFeatureById(uid) ||
-      this[_highResSources]?.[uid]?.getFeatures()?.[0] ||
-      this[_pointsSources]?.[uid]?.getFeatures()?.[0] ||
-      this[_clustersSources]?.[uid]?.getFeatures()?.[0]
-    if (!feature) {
-      logger.warn(`Could not find a ROI with UID "${uid}" to zoom to.`)
+    const feature = this[_drawingSource].getFeatureById(uid)
+    if (feature) {
+      const geometry = feature.getGeometry()
+      if (!geometry) {
+        logger.warn(`Feature with UID "${uid}" has no geometry to zoom to.`)
+        return
+      }
+      const view = this[_map].getView()
+      const extent = geometry.getExtent()
+      const center = getCenter(extent)
+      const width = getWidth(extent)
+      const height = getHeight(extent)
+      const scale = 7
+      const expandedExtent = [
+        center[0] - (width * scale) / 2,
+        center[1] - (height * scale) / 2,
+        center[0] + (width * scale) / 2,
+        center[1] + (height * scale) / 2,
+      ]
+      view.fit(expandedExtent, { duration: 500 })
       return
     }
-    const geometry = feature.getGeometry()
-    if (!geometry) {
-      logger.warn(`Feature with UID "${uid}" has no geometry to zoom to.`)
+
+    /** Annotation-group UID — zoom to first annotation (parity with prior OL path). */
+    if (this[_bulkAnnotationManager]?.zoomToAnnotationGroup(uid)) {
       return
     }
-    const view = this[_map].getView()
-    // Expand the extent by a scale factor (e.g., 1.5x)
-    const extent = geometry.getExtent()
-    const center = getCenter(extent)
-    const width = getWidth(extent)
-    const height = getHeight(extent)
-    const scale = 7
-    const newWidth = width * scale
-    const newHeight = height * scale
-    const expandedExtent = [
-      center[0] - newWidth / 2,
-      center[1] - newHeight / 2,
-      center[0] + newWidth / 2,
-      center[1] + newHeight / 2,
-    ]
-    view.fit(expandedExtent, { duration: 500 })
+    logger.warn(`Could not find a ROI with UID "${uid}" to zoom to.`)
   }
 
   /**
@@ -4700,6 +4815,95 @@ class VolumeImageViewer {
     if (uid) {
       return new ROI({ scoord3d, properties, uid })
     }
+  }
+
+  /**
+   * Build a frozen roi.ROI for a deck.gl bulk-annotation pick.
+   * @private
+   */
+  _buildBulkAnnotationROI(hit, record) {
+    if (hit == null || record?.decoded == null) {
+      return null
+    }
+    const { positions, startIndices, graphicType } = record.decoded
+    const start = startIndices[hit.annotationIndex]
+    const end = startIndices[hit.annotationIndex + 1]
+    const affine = this[_affine]
+    const frameOfReferenceUID =
+      this[_pyramid]?.metadata?.[0]?.FrameOfReferenceUID
+
+    const mapToSlide = (mapX, mapY) => {
+      const col = mapX
+      const row = -mapY - 1
+      return applyTransform({ coordinate: [col, row], affine })
+    }
+
+    const coords = []
+    for (let i = start; i < end; i++) {
+      const slide = mapToSlide(positions[i * 2], positions[i * 2 + 1])
+      coords.push([slide[0], slide[1], 0])
+    }
+
+    let scoord3d
+    try {
+      if (graphicType === 'POINT') {
+        scoord3d = new Point({
+          coordinates: coords[0],
+          frameOfReferenceUID,
+        })
+      } else if (graphicType === 'POLYLINE') {
+        scoord3d = new Polyline({
+          coordinates: coords,
+          frameOfReferenceUID,
+        })
+      } else {
+        /** POLYGON / RECTANGLE / ELLIPSE */
+        scoord3d = new Polygon({
+          coordinates: coords,
+          frameOfReferenceUID,
+        })
+      }
+    } catch (error) {
+      logger.warn('[bulkAnnotations] failed to build scoord3d for pick', error)
+      return null
+    }
+
+    const uid = `${hit.annotationGroupUID}-${hit.annotationIndex}`
+    let roi = new ROI({ scoord3d, properties: {}, uid })
+    try {
+      /** One value per MeasurementsSequence item, when already fetched. */
+      const measurementValues = Array.isArray(record.measurements)
+        ? record.measurements.map((item) => item?.values?.[hit.annotationIndex])
+        : undefined
+      roi = getExtendedROI({
+        annotationGroupUID: hit.annotationGroupUID,
+        annotationIndex: hit.annotationIndex,
+        measurementValues,
+        roi,
+        metadata: record.metadata,
+        annotationGroup: record.metadataItem,
+      })
+    } catch (error) {
+      logger.warn('[bulkAnnotations] getExtendedROI failed', error)
+    }
+    return roi
+  }
+
+  /**
+   * Measurement value range for an annotation group (for slim limitValues UI).
+   *
+   * Returns `null` until the group's measurement values have been fetched
+   * (a lazy fetch is triggered by the call, so retry after selection).
+   *
+   * @param {string} annotationGroupUID
+   * @param {Object} [measurement]
+   * @returns {{ min: number, max: number } | null}
+   */
+  getAnnotationGroupMeasurementRange(annotationGroupUID, measurement) {
+    return this._getBulkAnnotationManager().getAnnotationGroupMeasurementRange(
+      annotationGroupUID,
+      measurement,
+    )
   }
 
   /**
@@ -5483,7 +5687,246 @@ class VolumeImageViewer {
   }
 
   /**
+   * Lazily construct the deck.gl bulk-annotation manager.
+   * @private
+   */
+  /**
+   * The deck.gl layers of segmentations and parametric maps, created on
+   * first use.
+   *
+   * @returns {LabelmapDeckLayers}
+   * @private
+   */
+  _getLabelmapDeckLayers() {
+    if (this._labelmapDeckLayers == null) {
+      this._labelmapDeckLayers = new LabelmapDeckLayers({
+        map: this[_map],
+        overlay: this._getDeckOverlay(),
+        /** As the OpenLayers layers report a tile that failed to load */
+        onTileError: (instance, error) => {
+          const kind = instance.float ? 'parametric map' : 'segmentation'
+          this[_options].errorInterceptor(
+            new CustomError(
+              errorTypes.VISUALIZATION,
+              `error loading tile of ${kind} "${instance.key}": ${error?.message || String(error)}`,
+            ),
+          )
+        },
+      })
+    }
+    return this._labelmapDeckLayers
+  }
+
+  /**
+   * Register a segmentation whose frames are placed one by one (see
+   * `_buildSparseFramePlacements`) with the deck.gl segmentation layers.
+   *
+   * @param {Object} options
+   * @param {string} options.key - Unique per instance
+   * @param {Object} options.fittedPyramid
+   * @param {Object} options.refSegmentation - Metadata of the SEG instance
+   * @param {number} options.fitResolution - Base pixels per SEG pixel
+   * @param {number} options.channel - Segment number whose frames to place
+   * @param {boolean} [options.labelsPerFrame] - Stamp frames with their
+   *   labels (LABELMAP)
+   * @param {boolean} [options.binary] - Every value but 0 is the segment
+   * @param {boolean} [options.interpolate] - Blend values before the lookup
+   * @returns {Object} instance
+   * @private
+   */
+  _addPerFrameDeckInstance({
+    key,
+    fittedPyramid,
+    refSegmentation,
+    fitResolution,
+    channel,
+    labelsPerFrame = false,
+    binary = false,
+    interpolate = false,
+  }) {
+    const segMetadata =
+      fittedPyramid.metadata[fittedPyramid.metadata.length - 1]
+    const client = _getClient(this[_clients], refSegmentation.SOPClassUID)
+    const placements = _buildSparseFramePlacements(
+      segMetadata,
+      fitResolution,
+      fittedPyramid.pixelOriginOffset || [0, 0],
+      channel,
+    )
+    const frames = placements.map((placement) => {
+      const { pyramid: framePyramid, nativeSize } = _buildPerFrameImagePyramid({
+        placement,
+        fitResolution,
+        segmentation: segMetadata,
+        channelId: channel,
+      })
+      let loader
+      return {
+        extent: [...placement.extent],
+        nativeSize,
+        loader: () => {
+          if (loader == null) {
+            loader = _createTileLoadFunction({
+              targetElement: this[_map].getTargetElement() || this[_container],
+              iccProfiles: [],
+              pyramid: framePyramid,
+              client,
+              channel,
+              rawLabels: true,
+            })
+          }
+          return loader(0, 0, 0)
+        },
+      }
+    })
+    const framesExtent = frames.reduce(
+      (extent, frame) =>
+        extent == null
+          ? [...frame.extent]
+          : [
+              Math.min(extent[0], frame.extent[0]),
+              Math.min(extent[1], frame.extent[1]),
+              Math.max(extent[2], frame.extent[2]),
+              Math.max(extent[3], frame.extent[3]),
+            ],
+      null,
+    )
+    return this._getLabelmapDeckLayers().addInstance(key, {
+      extent: framesExtent ?? fittedPyramid.extent,
+      frames,
+      frameMaxResolution: _perFrameRasterMaxResolution(fitResolution),
+      bitsAllocated: refSegmentation.BitsAllocated,
+      labelsPerFrame,
+      binary,
+      interpolate,
+    })
+  }
+
+  /**
+   * Register a tiled segmentation instance with the deck.gl segmentation
+   * layers, whose tiles hold raw label values.
+   *
+   * @param {Object} options
+   * @param {string} options.key - Unique per instance
+   * @param {Object} options.fittedPyramid
+   * @param {import('ol/tilegrid/TileGrid').default} options.tileGrid
+   * @param {Object} [options.refSegmentation] - Metadata of the SEG instance
+   * @param {string} [options.sopClassUID] - Of the instance, when not a SEG
+   * @param {number} [options.bitsAllocated] - When not a SEG
+   * @param {number} options.channel - Segment or mapping number whose frames
+   *   to load
+   * @param {boolean} [options.float] - Values mapped through a window onto
+   *   a palette (parametric maps), not labels
+   * @param {boolean} [options.binary] - Every value but 0 is the segment
+   * @param {boolean} [options.interpolate] - Blend values before the lookup
+   * @param {number} [options.minResolution]
+   * @returns {Object} instance
+   * @private
+   */
+  _addSegmentationDeckInstance({
+    key,
+    fittedPyramid,
+    tileGrid,
+    refSegmentation,
+    sopClassUID = refSegmentation?.SOPClassUID,
+    bitsAllocated = refSegmentation?.BitsAllocated,
+    channel,
+    binary = false,
+    interpolate = false,
+    float = false,
+    minResolution,
+  }) {
+    let rawLoader
+    /**
+     * Only where the instance has frames: a sparse instance of one region
+     * must not walk, nor load, the slide's whole tile grid on every frame
+     */
+    const tiles = float
+      ? /**
+         * Parametric maps keep every tile: OpenLayers draws a missing
+         * tile's fill value through the palette
+         */
+        { extent: null, has: undefined }
+      : frameTileIndex({
+          frameMappings: fittedPyramid.frameMappings,
+          channel,
+          tileGrid,
+        })
+    return this._getLabelmapDeckLayers().addInstance(key, {
+      tileGrid,
+      extent: tiles.extent ?? fittedPyramid.extent,
+      hasTile: tiles.extent != null ? tiles.has : undefined,
+      bitsAllocated,
+      binary,
+      interpolate,
+      float,
+      minResolution,
+      loader: (z, column, row) => {
+        if (rawLoader == null) {
+          rawLoader = _createTileLoadFunction({
+            targetElement: this[_map].getTargetElement() || this[_container],
+            iccProfiles: [],
+            pyramid: fittedPyramid,
+            client: _getClient(this[_clients], sopClassUID),
+            channel,
+            rawLabels: !float,
+            rawValues: float,
+          })
+        }
+        return rawLoader(z, column, row)
+      },
+    })
+  }
+
+  /**
+   * The viewer's deck.gl overlay, created on first use.
+   *
+   * @returns {SharedDeckOverlay}
+   * @private
+   */
+  _getDeckOverlay() {
+    if (this[_deckOverlay] == null) {
+      this[_deckOverlay] = new SharedDeckOverlay({
+        getMap: () => this[_map],
+        getContainer: () =>
+          this[_container] || this[_map]?.getTargetElement?.() || null,
+        onError: (error) => {
+          logger.error('[deckOverlay] deck error', error)
+        },
+      })
+    }
+    return this[_deckOverlay]
+  }
+
+  _getBulkAnnotationManager() {
+    if (this[_bulkAnnotationManager] != null) {
+      return this[_bulkAnnotationManager]
+    }
+    this[_bulkAnnotationManager] = new BulkAnnotationManager({
+      getDeckOverlay: () => this._getDeckOverlay(),
+      getMap: () => this[_map],
+      getPyramid: () => this[_pyramid],
+      getAffineInverse: () => this[_affineInverse],
+      getClient: () =>
+        _getClient(
+          this[_clients],
+          Enums.SOPClassUIDs.MICROSCOPY_BULK_SIMPLE_ANNOTATIONS ||
+            Enums.SOPClassUIDs.VL_WHOLE_SLIDE_MICROSCOPY_IMAGE,
+        ),
+      getContainer: () =>
+        this[_container] || this[_map]?.getTargetElement?.() || null,
+      annotationOptions: this[_annotationOptions],
+      errorInterceptor: this[_options].errorInterceptor,
+      primaryColor: this[_options].primaryColor,
+    })
+    return this[_bulkAnnotationManager]
+  }
+
+  /**
    * Add annotation groups.
+   *
+   * Registers Microscopy Bulk Simple Annotation groups with the deck.gl
+   * renderer. Coordinate data is fetched lazily on showAnnotationGroup.
    *
    * @param {metadata.MicroscopyBulkSimpleAnnotations} metadata - Metadata of a
    * DICOM Microscopy Simple Bulk Annotations instance
@@ -5493,804 +5936,47 @@ class VolumeImageViewer {
       'add annotation groups of Microscopy Bulk Simple Annotation instances ' +
         `of series "${metadata.SeriesInstanceUID}"`,
     )
-    const defaultAnnotationGroupStyle = {
-      opacity: 1.0,
-      color: this[_options].primaryColor,
-    }
-
-    // Helper function to extract color from annotation group metadata
-    const extractAnnotationGroupColor = (annotationGroupItem) => {
-      if (
-        annotationGroupItem.RecommendedDisplayCIELabValue &&
-        Array.isArray(annotationGroupItem.RecommendedDisplayCIELabValue)
-      ) {
-        try {
-          // Convert CIELab to RGB using dcmjs
-          const labValues = annotationGroupItem.RecommendedDisplayCIELabValue
-          if (labValues.length >= 3) {
-            const rgb = dcmjs.data.Colors.dicomlab2RGB(labValues)
-            // Convert from 0-1 range to 0-255 range and round to integers
-            return [
-              Math.max(0, Math.min(255, Math.round(rgb[0] * 255))),
-              Math.max(0, Math.min(255, Math.round(rgb[1] * 255))),
-              Math.max(0, Math.min(255, Math.round(rgb[2] * 255))),
-            ]
-          }
-        } catch (error) {
-          logger.warn(
-            'Failed to convert CIELab to RGB for annotation group:',
-            error,
-          )
-        }
-      }
-      return null
-    }
-
-    // We need to bind those variables to constants for the loader function
-    const client = _getClient(
-      this[_clients],
-      Enums.SOPClassUIDs.VL_WHOLE_SLIDE_MICROSCOPY_IMAGE,
-    )
-    const pyramid = this[_pyramid].metadata
-    const affineInverse = this[_affineInverse]
-    const affine = this[_affine]
-    const map = this[_map]
-    const view = map.getView()
-    const isHighResolution = () => this._computeIsHighResolution(view)
+    const manager = this._getBulkAnnotationManager()
+    manager.addAnnotationGroups(metadata)
 
     /**
-     * Groups of annotations sharing common characteristics, such as graphic type,
-     * properties or measurements.
+     * Keep a lightweight mirror on `_annotationGroups` for cleanup / legacy
+     * readers. Rendering is owned by BulkAnnotationManager.
      */
-    metadata.AnnotationGroupSequence.forEach((item) => {
-      const annotationGroupUID = item.AnnotationGroupUID
-
-      // Extract color from metadata if available
-      const extractedColor = extractAnnotationGroupColor(item)
-      const annotationGroupStyle = {
-        opacity: defaultAnnotationGroupStyle.opacity,
-        color: extractedColor || defaultAnnotationGroupStyle.color,
+    for (const group of manager.getAllAnnotationGroups()) {
+      const uid = group.uid
+      if (this[_annotationGroups][uid]) {
+        continue
       }
-
-      const annotationGroup = {
-        annotationGroup: new AnnotationGroup({
-          uid: annotationGroupUID,
-          number: item.AnnotationGroupNumber,
-          label: item.AnnotationGroupLabel,
-          algorithmType: item.AnnotationGroupGenerationType,
-          algorithmName: item.AnnotationGroupAlgorithmIdentificationSequence
-            ? item.AnnotationGroupAlgorithmIdentificationSequence[0]
-                .AlgorithmName
-            : '',
-          propertyCategory: item.AnnotationPropertyCategoryCodeSequence[0],
-          propertyType: item.AnnotationPropertyTypeCodeSequence[0],
-          studyInstanceUID: metadata.StudyInstanceUID,
-          seriesInstanceUID: metadata.SeriesInstanceUID,
-          sopInstanceUIDs: [metadata.SOPInstanceUID],
-          referencedSeriesInstanceUID:
-            metadata.ReferencedSeriesSequence[0].SeriesInstanceUID,
-          referencedSOPInstanceUID:
-            metadata.ReferencedImageSequence[0].ReferencedSOPInstanceUID,
+      this[_annotationGroups][uid] = {
+        annotationGroup: group,
+        style: manager.getAnnotationGroupStyle(uid),
+        defaultStyle: manager.getAnnotationGroupDefaultStyle(uid),
+        metadata: manager.getAnnotationGroupMetadata(uid),
+        layers: [],
+        activeLayer: () => ({
+          getVisible: () => manager.isAnnotationGroupVisible(uid),
+          setVisible: (v) => {
+            if (v) manager.showAnnotationGroup(uid)
+            else manager.hideAnnotationGroup(uid)
+          },
+          setOpacity: () => {},
+          setStyle: () => {},
+          getSource: () => null,
         }),
-        style: { ...annotationGroupStyle },
-        defaultStyle: annotationGroupStyle,
-        metadata,
-        /** OpenLayers keys owned by this group (unsubscribed on remove/cleanup) */
-        listenerKeys: [],
-        cancelDebouncedUpdate: undefined,
       }
-
-      if (this[_annotationGroups][annotationGroupUID]) {
-        logger.info('annotation group already added', annotationGroupUID)
-        return
-      }
-
-      const { bulkdataReferences } = annotationGroup.metadata
-
-      // TODO: figure out how to use "loader" with bbox or tile "strategy"?
-      const annotationGroupIndex = annotationGroup.annotationGroup.number - 1
-      const metadataItem =
-        annotationGroup.metadata.AnnotationGroupSequence[annotationGroupIndex]
-      if (!metadataItem) {
-        logger.warn(
-          `skip annotation group "${annotationGroupUID}": invalid annotation group number or annotation group sequence`,
-        )
-        return
-      }
-
-      /**
-       * Bulkdata may not be available, since it's possible that all information
-       * has been included into the metadata by value as InlineBinary. It must
-       * only be provided if information has been included by reference as
-       * BulkDataURI.
-       */
-      let bulkdataItem
-      if (bulkdataReferences.AnnotationGroupSequence != null) {
-        bulkdataItem =
-          bulkdataReferences.AnnotationGroupSequence[annotationGroupIndex]
-      }
-
-      /**
-       * The number of Annotations in this Annotation Group.
-       * Each point, open polyline or closed polygon, circle,
-       * ellipse or rectangle is counted as one Annotation.
-       */
-      const numberOfAnnotations = Number(metadataItem.NumberOfAnnotations)
-
-      /** Point, Open/Closed Polygon, Circle, Ellipse, etc. */
-      const graphicType = metadataItem.GraphicType
-      /** 2D or 3D dimentionality: (x, y) if value 2 and (x, y, z) if value 3. */
-      const coordinateDimensionality = _getCoordinateDimensionality(
-        metadataItem,
-        annotationGroup.metadata.AnnotationCoordinateType,
-      )
-
-      const refImage = this[_pyramid].metadata[0]
-      /** TODO: This should throw error? */
-      if (
-        coordinateDimensionality === '3D' &&
-        refImage.FrameOfReferenceUID !== metadata.FrameOfReferenceUID
-      ) {
-        throw new Error(
-          'Microscopy Bulk Simple Annotation instances must have the same ' +
-            'Frame of Reference UID as the corresponding source images.',
-        )
-      }
-
-      /** Required if all points are in the same Z plane. */
-      const commonZCoordinate = _getCommonZCoordinate(metadataItem)
-      let areAnnotationsLoaded = false
-
-      const cacheBulkAnnotations = (id, data) => {
-        this[_retrievedBulkdata][id] = data
-      }
-      const getCachedBulkAnnotations = (id) => this[_retrievedBulkdata][id]
-
-      const errorInterceptor = this[_options].errorInterceptor
-
-      const bulkAnnotationsLoader = function (
-        featureFunction,
-        success,
-        failure,
-      ) {
-        logger.info('load bulk annotations layer')
-
-        const processBulkAnnotations = (retrievedBulkdata) => {
-          logger.info('process bulk annotations', retrievedBulkdata)
-          areAnnotationsLoaded = true
-
-          const [graphicData, graphicIndex, measurements] = retrievedBulkdata
-
-          logger.debug('graphic data:', graphicData?.length)
-          logger.debug('graphic index:', graphicIndex?.length)
-          logger.debug('measurements:', measurements?.length)
-
-          logger.info(
-            'compute statistics for measurement values ' +
-              `of annotation group "${annotationGroupUID}"`,
-          )
-          const properties = {}
-          measurements.forEach((measurementItem, measurementIndex) => {
-            /*
-             * Ideally, we would compute quantiles, but that is an expensive
-             * operation. For now, just compute mininum and maximum.
-             */
-            const min = measurementItem.values.reduce(
-              (a, b) => Math.min(a, b),
-              Infinity,
-            )
-            const max = measurementItem.values.reduce(
-              (a, b) => Math.max(a, b),
-              -Infinity,
-            )
-            const key = `measurementValue${measurementIndex.toString()}`
-            properties[key] = { min, max }
-          })
-          this.setProperties(properties, true)
-
-          const features = getFeaturesFromBulkAnnotations({
-            graphicType,
-            graphicData,
-            graphicIndex,
-            measurements,
-            commonZCoordinate,
-            coordinateDimensionality,
-            numberOfAnnotations,
-            annotationGroupUID,
-            annotationGroup,
-            metadataItem,
-            pyramid,
-            affine,
-            affineInverse,
-            view,
-            featureFunction,
-            isHighResolution: isHighResolution(),
-          })
-
-          logger.info(
-            `add n=${features.length} annotations ` +
-              `for annotation group "${annotationGroupUID}"`,
-          )
-          /**
-           * High-res pan reloads call this again for the same source. Clear
-           * first so features do not accumulate unboundedly.
-           */
-          this.clear()
-          this.addFeatures(features)
-          success(features)
-          logger.info('number of annotations:', numberOfAnnotations)
-        }
-
-        const cachedBulkAnnotations =
-          getCachedBulkAnnotations(annotationGroupUID)
-        if (cachedBulkAnnotations) {
-          try {
-            logger.info('use cached bulk annotations')
-            processBulkAnnotations(cachedBulkAnnotations)
-          } catch (error) {
-            logger.error('Failed to process cached bulk annotations', error)
-            const customError = new CustomError(
-              errorTypes.VISUALIZATION,
-              `Failed to process cached bulk annotations: ${error.message}`,
-            )
-            errorInterceptor(customError)
-            failure()
-          }
-        } else {
-          const promises = [
-            _fetchGraphicData({
-              metadata,
-              annotationGroupIndex,
-              metadataItem,
-              bulkdataItem,
-              client,
-            }),
-            _fetchGraphicIndex({
-              metadata,
-              annotationGroupIndex,
-              metadataItem,
-              bulkdataItem,
-              client,
-            }),
-            // TODO: Only fetch measurements if required
-            // _fetchMeasurements({ metadata, annotationGroupIndex, metadataItem, bulkdataItem, client })
-          ]
-          Promise.allSettled(promises)
-            .then((results) => {
-              const errors = {
-                0: 'Failed to retrieve point coordiante data of annotation group',
-                1: 'Failed to retrieve point index list of annotation group',
-                // 2: 'Failed to fetch measurements of annotation group'
-              }
-              const retrievedBulkdata = [[], [], []]
-              let hasFailure = false
-              results.forEach((result, index) => {
-                if (result.status === 'fulfilled') {
-                  retrievedBulkdata[index] = result.value
-                } else {
-                  hasFailure = true
-                  logger.error(errors[index], result.reason)
-                  const customError = new CustomError(
-                    errorTypes.VISUALIZATION,
-                    `${errors[index]}: ${result.reason}`,
-                  )
-                  errorInterceptor(customError)
-                }
-              })
-              if (hasFailure) {
-                /**
-                 * Once per load, however many retrievals failed: each call is
-                 * a features load error event, and listeners pair them with
-                 * the load's start
-                 */
-                failure()
-                return
-              }
-              logger.info('retrieve and cache bulk annotations')
-              cacheBulkAnnotations(annotationGroupUID, retrievedBulkdata)
-              processBulkAnnotations(retrievedBulkdata)
-            })
-            .catch((error) => {
-              logger.error(
-                'Failed to retrieve and cache bulk annotations',
-                error,
-              )
-              const customError = new CustomError(
-                errorTypes.VISUALIZATION,
-                `Failed to retrieve and cache bulk annotations: ${error.message}`,
-              )
-              errorInterceptor(customError)
-              failure()
-            })
-        }
-      }
-
-      /**
-       * The loader function used to load features, from a remote source for example.
-       * The 'featuresloadend' and 'featuresloaderror' events will only fire if the success
-       * and failure callbacks are used.
-       * https://openlayers.org/en/latest/apidoc/module-ol_source_Vector-VectorSource.html
-       *
-       * In the loader function "this" is bound to the vector source.
-       */
-      function pointsLoader(
-        _extent,
-        _resolution,
-        _projection,
-        success,
-        failure,
-      ) {
-        bulkAnnotationsLoader.call(this, getPointFeature, success, failure)
-      }
-      function polygonsLoader(
-        _extent,
-        _resolution,
-        _projection,
-        success,
-        failure,
-      ) {
-        bulkAnnotationsLoader.call(this, getPolygonFeature, success, failure)
-      }
-      function rectanglesLoader(
-        _extent,
-        _resolution,
-        _projection,
-        success,
-        failure,
-      ) {
-        bulkAnnotationsLoader.call(this, getRectangleFeature, success, failure)
-      }
-      function ellipseLoader(
-        _extent,
-        _resolution,
-        _projection,
-        success,
-        failure,
-      ) {
-        bulkAnnotationsLoader.call(this, getEllipseFeature, success, failure)
-      }
-
-      const getGraphicTypeLoader = (graphicType) => {
-        switch (graphicType) {
-          case 'POINT':
-            return pointsLoader
-          case 'POLYGON':
-          case 'POLYLINE':
-            return polygonsLoader
-          case 'RECTANGLE':
-            return rectanglesLoader
-          case 'ELLIPSE':
-            return ellipseLoader
-          default:
-            logger.warn(`Unsupported graphic type "${graphicType}"`)
-            return polygonsLoader
-        }
-      }
-
-      const getHighResFeatureFunc = (graphicType) => {
-        switch (graphicType) {
-          case 'POINT':
-            return getPointFeature
-          case 'POLYGON':
-          case 'POLYLINE':
-            return getPolygonFeature
-          case 'RECTANGLE':
-            return getRectangleFeature
-          case 'ELLIPSE':
-            return getEllipseFeature
-          default:
-            logger.warn(`Unsupported graphic type "${graphicType}"`)
-            return getPolygonFeature
-        }
-      }
-
-      const highResLoader = getGraphicTypeLoader(graphicType)
-      const highResFeatureFunc = getHighResFeatureFunc(graphicType)
-
-      const pointsSource = new VectorSource({
-        loader: pointsLoader,
-        wrapX: false,
-        rotateWithView: true,
-        overlaps: false,
-      })
-      const highResSource = new VectorSource({
-        loader: highResLoader,
-        wrapX: false,
-        rotateWithView: true,
-        overlaps: false,
-      })
-      const clustersSource = new Cluster({
-        distance: 100,
-        minDistance: 0,
-        source: pointsSource,
-      })
-
-      const trackGroupKey = (key) => {
-        if (key != null) annotationGroup.listenerKeys.push(key)
-      }
-      trackGroupKey(
-        pointsSource.on(
-          'featuresloadstart',
-          this._onBulkAnnotationsFeaturesLoadStart,
-        ),
-      )
-      trackGroupKey(
-        pointsSource.on(
-          'featuresloadend',
-          this._onBulkAnnotationsFeaturesLoadEnd,
-        ),
-      )
-      trackGroupKey(
-        pointsSource.on(
-          'featuresloaderror',
-          this._onBulkAnnotationsFeaturesLoadError,
-        ),
-      )
-      trackGroupKey(
-        highResSource.on(
-          'featuresloadstart',
-          this._onBulkAnnotationsFeaturesLoadStart,
-        ),
-      )
-      trackGroupKey(
-        highResSource.on(
-          'featuresloadend',
-          this._onBulkAnnotationsFeaturesLoadEnd,
-        ),
-      )
-      trackGroupKey(
-        highResSource.on(
-          'featuresloaderror',
-          this._onBulkAnnotationsFeaturesLoadError,
-        ),
-      )
-      trackGroupKey(
-        clustersSource.on(
-          'featuresloadstart',
-          this._onBulkAnnotationsFeaturesLoadStart,
-        ),
-      )
-      trackGroupKey(
-        clustersSource.on(
-          'featuresloadend',
-          this._onBulkAnnotationsFeaturesLoadEnd,
-        ),
-      )
-      trackGroupKey(
-        clustersSource.on(
-          'featuresloaderror',
-          this._onBulkAnnotationsFeaturesLoadError,
-        ),
-      )
-
-      /**
-       * Reload annotations when panning.
-       * The annotations will be drawn inside the viewport area for better performance.
-       */
-      const debouncedUpdate = debounce(() => {
-        logger.info('change:center event')
-        const isVisible = annotationGroup.activeLayer().getVisible()
-        if (
-          isVisible &&
-          graphicType !== 'POINT' &&
-          areAnnotationsLoaded === true &&
-          isHighResolution()
-        ) {
-          logger.info('load high resolution bulk annotations')
-          bulkAnnotationsLoader.call(
-            highResSource,
-            highResFeatureFunc,
-            this._onBulkAnnotationsFeaturesLoadEnd,
-            this._onBulkAnnotationsFeaturesLoadError,
-          )
-        }
-      }, 500)
-      annotationGroup.cancelDebouncedUpdate = () => debouncedUpdate.cancel()
-      trackGroupKey(view.on('change:center', debouncedUpdate))
-
-      const getHighResLayer = ({
-        pointsSource,
-        highResSource,
-        annotationGroup,
-      }) => {
-        return graphicType === 'POINT'
-          ? new WebGLVector({
-              source: pointsSource,
-              style: this.getGraphicTypeLayerStyle(annotationGroup),
-              disableHitDetection: true,
-            })
-          : new VectorLayer({
-              source: highResSource,
-              style: this.getGraphicTypeLayerStyle(annotationGroup),
-              extent: this[_pyramid].extent,
-            })
-      }
-
-      const highResLayer = getHighResLayer({
-        pointsSource,
-        highResSource,
-        annotationGroup,
-      })
-      const lowResLayer =
-        numberOfAnnotations > 1000
-          ? new VectorLayer({
-              source: clustersSource,
-              style: getClusterStyleFunc(annotationGroup.style, clustersSource),
-              extent: this[_pyramid].extent,
-            })
-          : getHighResLayer({ pointsSource, highResSource, annotationGroup })
-
-      annotationGroup.layers = []
-      annotationGroup.layers[0] = highResLayer
-      annotationGroup.layers[1] = lowResLayer
-      annotationGroup.activeLayer = () =>
-        isHighResolution() || graphicType === 'POINT'
-          ? annotationGroup.layers[0]
-          : annotationGroup.layers[1]
-
-      /** Switch low and high res layers when zoom changes */
-      if (graphicType !== 'POINT') {
-        trackGroupKey(
-          this[_map].on('moveend', () => {
-            logger.info('moveend event')
-            const atLeastOneVisible = annotationGroup.layers.some(
-              (l) => l.getVisible() === true,
-            )
-            if (atLeastOneVisible === true && areAnnotationsLoaded === true) {
-              annotationGroup.layers[0].setVisible(isHighResolution() === true)
-              annotationGroup.layers[1].setVisible(isHighResolution() === false)
-            }
-          }),
-        )
-      }
-
-      /**
-       * Zoom in inside clusters (low res layer) when clicking on them.
-       */
-      if (graphicType !== 'POINT') {
-        const mapView = this[_map].getView()
-        trackGroupKey(
-          this[_map].on('click', (event) => {
-            annotationGroup.layers[1]
-              .getFeatures(event.pixel)
-              .then((features) => {
-                if (features.length > 0) {
-                  const clusterMembers = features[0].get('features')
-                  /** Calculate the extent of the cluster members */
-                  if (clusterMembers && clusterMembers.length > 1) {
-                    const extent = createEmpty()
-                    clusterMembers.forEach((feature) => {
-                      extend(extent, feature.getGeometry().getExtent())
-                    })
-                    /** Zoom to the extent of the cluster members */
-                    mapView.fit(extent, {
-                      duration: 500,
-                      padding: [50, 50, 50, 50],
-                    })
-                  }
-                }
-              })
-          }),
-        )
-      }
-
-      annotationGroup.layers[0].setVisible(false)
-      this[_map].addLayer(annotationGroup.layers[0])
-
-      if (graphicType !== 'POINT') {
-        annotationGroup.layers[1].setVisible(false)
-        this[_map].addLayer(annotationGroup.layers[1])
-      }
-
-      this[_annotationGroups][annotationGroupUID] = annotationGroup
-
-      this[_pointsSources][annotationGroupUID] = pointsSource
-      this[_highResSources][annotationGroupUID] = highResSource
-      this[_clustersSources][annotationGroupUID] = clustersSource
-    })
-
-    /**
-     * Select an annotation when clicked. Registered once per viewer so repeated
-     * addAnnotationGroups calls do not stack handlers.
-     */
-    if (this[_bulkAnnotationSelectKey] == null) {
-      let selectedAnnotation = null
-      this[_bulkAnnotationSelectKey] = this[_map].on('singleclick', (event) => {
-        if (selectedAnnotation !== null) {
-          selectedAnnotation.set('selected', 0)
-          selectedAnnotation = null
-        }
-
-        const container = this[_map].getTargetElement()
-        if (!container) {
-          return
-        }
-
-        this[_map].forEachFeatureAtPixel(
-          event.pixel,
-          (feature) => {
-            if (feature !== null && feature.getId() !== undefined) {
-              feature.set('selected', 1)
-              selectedAnnotation = feature
-              const roi = this._getROIFromFeature(
-                feature,
-                this[_pyramid].metadata,
-                this[_affine],
-              )
-              if (roi) {
-                const annotationGroupUID = feature.get('annotationGroupUID')
-                const group = this[_annotationGroups][annotationGroupUID]
-                if (group?.metadata == null) {
-                  return false
-                }
-                const extendedROI = getExtendedROI({
-                  feature,
-                  roi,
-                  metadata: group.metadata,
-                  annotationGroup: group,
-                })
-                publish(container, EVENT.ROI_SELECTED, extendedROI)
-                return true
-              }
-            }
-            return false
-          },
-          {
-            hitTolerance: 1,
-            layerFilter: _isAnnotationFeatureLayer,
-          },
-        )
-      })
     }
   }
 
   /**
-   * Returns the layer style for a given annotation group based on its graphic type.
-   * @param {Object} annotationGroup - The annotation group object.
-   * @returns {Object|Function} - The layer style object or an empty function.
+   * @deprecated OpenLayers vector styles are no longer used for bulk annotations.
+   * Kept for API compatibility.
    */
-  getGraphicTypeLayerStyle(annotationGroup) {
-    const { style } = annotationGroup
-    const color = `rgba(${style.color[0]}, ${style.color[1]}, ${style.color[2]}, ${style.opacity})`
-
-    const annotationGroupIndex = annotationGroup.annotationGroup.number - 1
-    const metadataItem =
-      annotationGroup.metadata.AnnotationGroupSequence[annotationGroupIndex]
-    const graphicType = metadataItem.GraphicType
-
-    if (graphicType === 'POINT') {
-      const topLayerIndex = 0
-      const topLayerPixelSpacing = this[_pyramid].pixelSpacings[topLayerIndex]
-      const baseLayerIndex = this[_pyramid].metadata.length - 1
-      const baseLayerPixelSpacing = this[_pyramid].pixelSpacings[baseLayerIndex]
-      const diameter = 5 * 10 ** -3 /** micrometer */
-
-      /*
-       * TODO: Determine optimal sizes based on number of zoom levels and
-       * number of objects, and zoom factor between levels.
-       * Use style variable(s) that can subsequently be updated.
-       */
-      const pointsStyle = {
-        'circle-radius': [
-          'interpolate',
-          ['exponential', 2],
-          ['zoom'],
-          1,
-          Math.max(diameter / topLayerPixelSpacing[0], 2),
-          this[_pyramid].resolutions.length,
-          Math.min(diameter / baseLayerPixelSpacing[0], 20),
-        ],
-        'circle-displacement': [0, 0],
-        'circle-opacity': annotationGroup.style.opacity,
-        'circle-fill-color': [
-          'match',
-          ['get', 'hover'],
-          1,
-          rgb2hex(this[_options].highlightColor),
-          rgb2hex(annotationGroup.style.color),
-        ],
-      }
-
-      const name = annotationGroup.style.measurement
-      if (name) {
-        const measurementIndex =
-          annotationGroup.groupItem.MeasurementsSequence.findIndex((item) => {
-            return areCodedConceptsEqual(
-              name,
-              getContentItemNameCodedConcept(item),
-            )
-          })
-        if (measurementIndex === -1) {
-          throw new Error(
-            'Cannot set style of annotation group. ' +
-              `Could not find measurement "${name.CodeMeaning}" ` +
-              `of annotation group "${metadataItem.AnnotationGroupUID}".`,
-          )
-        }
-        const source = annotationGroup.layers[0].getSource()
-        const properties = source.getProperties()
-        const key = `measurementValue${measurementIndex.toString()}`
-
-        if (properties[key]) {
-          /*
-           * Ideally, we would use a color palette to colorize objects.
-           * However, it appears the "palette" expression is not yet supported for
-           * styling PointLayer.
-           *
-           * Create a heat map effect: normalize property values to 0-1 range and
-           * interpolate colors from white to annotation color.
-           */
-          Object.assign(pointsStyle, {
-            'circle-fill-color': [
-              'interpolate',
-              ['linear'],
-              [
-                '+',
-                [
-                  '/',
-                  [
-                    '*',
-                    ['-', ['get', key], properties[key].min],
-                    ['-', properties[key].min, properties[key].max],
-                  ],
-                  ['-', properties[key].max, properties[key].min],
-                ],
-                properties[key].min,
-              ],
-              0,
-              [255, 255, 255, 1],
-              1,
-              annotationGroup.style.color,
-            ],
-          })
-        }
-      }
-
-      if (annotationGroup.style.color !== null) {
-        Object.assign(pointsStyle, {
-          'circle-fill-color': [
-            'match',
-            ['get', 'selected'],
-            1,
-            rgb2hex(this[_options].highlightColor),
-            rgb2hex(annotationGroup.style.color),
-          ],
-        })
-      }
-
-      return pointsStyle
-    }
-
-    // For area-based annotations (POLYGON, RECTANGLE, ELLIPSE), add fill
-    // When style.fill is true, use the annotation color with fillOpacity
-    // Otherwise use transparent fill for hit detection only
-    if (
-      graphicType === 'POLYGON' ||
-      graphicType === 'RECTANGLE' ||
-      graphicType === 'ELLIPSE'
-    ) {
-      let fillColor = 'rgba(0, 0, 255, 0)' // transparent by default for hit detection
-      if (style.fill === true) {
-        const fillOpacity = Math.max(0, Math.min(1, style.fillOpacity ?? 0.5))
-        fillColor = `rgba(${style.color[0]}, ${style.color[1]}, ${style.color[2]}, ${fillOpacity})`
-      }
-      return new Style({
-        stroke: new Stroke({
-          color,
-          width: 2,
-          opacity: style.opacity,
-        }),
-        fill: new Fill({ color: fillColor }),
-      })
-    }
-
-    return new Style({
-      stroke: new Stroke({
-        color,
-        width: 2,
-        opacity: style.opacity,
-      }),
-    })
+  getGraphicTypeLayerStyle(_annotationGroup) {
+    logger.warn(
+      '[bulkAnnotations] getGraphicTypeLayerStyle is deprecated; bulk annotations use deck.gl styles.',
+    )
+    return null
   }
 
   /**
@@ -6308,27 +5994,9 @@ class VolumeImageViewer {
       )
       throw this[_options].errorInterceptor(error)
     }
-
-    const annotationGroup = this[_annotationGroups][annotationGroupUID]
-
     logger.info(`remove annotation group ${annotationGroupUID}`)
-
-    unlistenKeys(annotationGroup.listenerKeys)
-    annotationGroup.listenerKeys = []
-    if (typeof annotationGroup.cancelDebouncedUpdate === 'function') {
-      annotationGroup.cancelDebouncedUpdate()
-    }
-
-    annotationGroup.layers.forEach((layer) => {
-      this[_map].removeLayer(layer)
-      disposeLayer(layer, true)
-    })
-
-    delete this[_retrievedBulkdata][annotationGroupUID]
+    this._getBulkAnnotationManager().removeAnnotationGroup(annotationGroupUID)
     delete this[_annotationGroups][annotationGroupUID]
-    delete this[_pointsSources][annotationGroupUID]
-    delete this[_highResSources][annotationGroupUID]
-    delete this[_clustersSources][annotationGroupUID]
   }
 
   /**
@@ -6348,6 +6016,10 @@ class VolumeImageViewer {
    * @param {Object} styleOptions
    * @param {number} [styleOptions.opacity] - Opacity
    * @param {number[]} [styleOptions.color] - RGB color triplet
+   * @param {boolean} [styleOptions.filled] - Whether closed graphic types
+   * (POLYGON, RECTANGLE, ELLIPSE) are rendered filled
+   * @param {number} [styleOptions.fillOpacity] - Fill opacity, applied when
+   * `filled` is true
    * @param {Object} [styleOptions.measurement] - Selected measurement
    */
   showAnnotationGroup(annotationGroupUID, styleOptions = {}) {
@@ -6359,11 +6031,20 @@ class VolumeImageViewer {
       )
       throw this[_options].errorInterceptor(error)
     }
-
-    const annotationGroup = this[_annotationGroups][annotationGroupUID]
-    logger.info(`show annotation group ${annotationGroupUID}`, annotationGroup)
-    this.setAnnotationGroupStyle(annotationGroupUID, styleOptions)
-    annotationGroup.activeLayer().setVisible(true)
+    logger.info(`show annotation group ${annotationGroupUID}`)
+    this._getBulkAnnotationManager().showAnnotationGroup(
+      annotationGroupUID,
+      styleOptions,
+    )
+    const mirror = this[_annotationGroups][annotationGroupUID]
+    if (mirror) {
+      mirror.style = {
+        ...mirror.style,
+        ...this._getBulkAnnotationManager().getAnnotationGroupStyle(
+          annotationGroupUID,
+        ),
+      }
+    }
   }
 
   /**
@@ -6381,10 +6062,8 @@ class VolumeImageViewer {
       )
       throw this[_options].errorInterceptor(error)
     }
-
-    const annotationGroup = this[_annotationGroups][annotationGroupUID]
-    logger.info(`hide annotation group ${annotationGroupUID}`, annotationGroup)
-    annotationGroup.activeLayer().setVisible(false)
+    logger.info(`hide annotation group ${annotationGroupUID}`)
+    this._getBulkAnnotationManager().hideAnnotationGroup(annotationGroupUID)
   }
 
   /**
@@ -6402,9 +6081,9 @@ class VolumeImageViewer {
       )
       throw this[_options].errorInterceptor(error)
     }
-
-    const annotationGroup = this[_annotationGroups][annotationGroupUID]
-    return annotationGroup.activeLayer().getVisible()
+    return this._getBulkAnnotationManager().isAnnotationGroupVisible(
+      annotationGroupUID,
+    )
   }
 
   /**
@@ -6423,54 +6102,13 @@ class VolumeImageViewer {
         this[_annotationOptions].clusteringPixelSizeThreshold =
           options.clusteringPixelSizeThreshold
       } else {
-        if (
-          this[_annotationOptions].clusteringPixelSizeThreshold !== undefined
-        ) {
-          delete this[_annotationOptions].clusteringPixelSizeThreshold
-        }
+        delete this[_annotationOptions].clusteringPixelSizeThreshold
       }
-
-      const view = this[_map].getView()
-
-      /**
-       * Update visibility for all annotation groups
-       * Only update if the annotation group is currently visible to avoid triggering unnecessary loads
-       */
-      Object.values(this[_annotationGroups]).forEach((annotationGroup) => {
-        const layers = annotationGroup.layers
-        if (
-          !layers ||
-          layers.length < 2 ||
-          layers[0] == null ||
-          layers[1] == null
-        ) {
-          return
-        }
-
-        /** Check if annotation group is currently visible (at least one layer is visible) */
-        const isCurrentlyVisible = layers.some(
-          (layer) => layer && layer.getVisible() === true,
-        )
-
-        /**
-         * Only update visibility if the annotation group is already visible
-         * If it's not visible, just update the config and let moveend handler take care of it
-         */
-        if (isCurrentlyVisible) {
-          /** When clustering is disabled (undefined), always use high-res layer; otherwise use shared helper */
-          const shouldShowHighRes = this._computeIsHighResolution(view)
-
-          /** Only update visibility if it's actually changing to avoid triggering unnecessary loads */
-          const currentlyHighResVisible = layers[0].getVisible()
-          if (currentlyHighResVisible !== shouldShowHighRes) {
-            layers[0].setVisible(shouldShowHighRes)
-            layers[1].setVisible(!shouldShowHighRes)
-          }
-        }
-        // If annotation group is not visible, don't touch layers - just let the config update
-        // The moveend handler will apply the correct layer when the group becomes visible
-      })
     }
+    if ('lodLevelsFromFinest' in options) {
+      this[_annotationOptions].lodLevelsFromFinest = options.lodLevelsFromFinest
+    }
+    this._getBulkAnnotationManager().setAnnotationOptions(options)
   }
 
   /**
@@ -6481,6 +6119,10 @@ class VolumeImageViewer {
    * @param {Object} styleOptions - Style options
    * @param {number} [styleOptions.opacity] - Opacity
    * @param {number[]} [styleOptions.color] - RGB color triplet
+   * @param {boolean} [styleOptions.filled] - Whether closed graphic types
+   * (POLYGON, RECTANGLE, ELLIPSE) are rendered filled
+   * @param {number} [styleOptions.fillOpacity] - Fill opacity, applied when
+   * `filled` is true
    * @param {Object|null} [styleOptions.measurement] - Selected measurement for
    * pseudo-coloring of annotations using measurement values; `null` stops
    * coloring by a measurement
@@ -6497,13 +6139,11 @@ class VolumeImageViewer {
       )
       throw this[_options].errorInterceptor(error)
     }
-
-    const annotationGroup = this[_annotationGroups][annotationGroupUID]
-
     logger.info(
       `set style for annotation group "${annotationGroupUID}"`,
       styleOptions,
     )
+    const annotationGroup = this[_annotationGroups][annotationGroupUID]
 
     /**
      * Reject a measurement the group does not have before changing anything,
@@ -6511,7 +6151,7 @@ class VolumeImageViewer {
      */
     if (styleOptions.measurement != null) {
       const measurements =
-        annotationGroup.metadata.AnnotationGroupSequence.find((item) => {
+        annotationGroup.metadata?.AnnotationGroupSequence?.find((item) => {
           return item.AnnotationGroupUID === annotationGroupUID
         })?.MeasurementsSequence ?? []
       const isKnownMeasurement = measurements.some((item) => {
@@ -6531,77 +6171,16 @@ class VolumeImageViewer {
       }
     }
 
-    if (styleOptions.opacity != null) {
-      annotationGroup.style.opacity = styleOptions.opacity
-      annotationGroup.layers.forEach((layer) => {
-        layer.setOpacity(styleOptions.opacity)
-      })
-    }
-
-    if (styleOptions.color != null) {
-      annotationGroup.style.color = styleOptions.color
-    }
-
-    /** `measurement: null` stops coloring the group by a measurement */
-    if (styleOptions.measurement === null) {
-      annotationGroup.style.measurement = undefined
-    } else if (styleOptions.measurement != null) {
-      annotationGroup.style.measurement = styleOptions.measurement
-    }
-
-    if (styleOptions.fill != null) {
-      annotationGroup.style.fill = styleOptions.fill
-    }
-
-    if (styleOptions.fillOpacity != null) {
-      annotationGroup.style.fillOpacity = Math.max(
-        0,
-        Math.min(1, styleOptions.fillOpacity),
-      )
-    }
-
-    const annotationGroupIndex = annotationGroup.annotationGroup.number - 1
-    const metadataItem =
-      annotationGroup.metadata.AnnotationGroupSequence[annotationGroupIndex]
-    const graphicType = metadataItem.GraphicType
-    const numberOfAnnotations = Number(metadataItem.NumberOfAnnotations)
-    const metadata = annotationGroup.metadata
-    const groupItem = metadata.AnnotationGroupSequence.find((item) => {
-      return item.AnnotationGroupUID === annotationGroupUID
-    })
-
-    if (groupItem == null) {
-      const error = new CustomError(
-        errorTypes.VISUALIZATION,
-        'Cannot set style of annotation group. ' +
-          `Could not find metadata of annotation group "${annotationGroupUID}".`,
-      )
-      throw this[_options].errorInterceptor(error) || error
-    }
-
-    annotationGroup.groupItem = groupItem
-    annotationGroup.graphicType = graphicType
-    annotationGroup.numberOfAnnotations = numberOfAnnotations
-
-    if (annotationGroup.layers[0]) {
-      annotationGroup.layers[0].setStyle(
-        this.getGraphicTypeLayerStyle(annotationGroup),
-      )
-    }
-
-    if (annotationGroup.graphicType !== 'POINT' && annotationGroup.layers[1]) {
-      if (annotationGroup.numberOfAnnotations > 1000) {
-        annotationGroup.layers[1].setStyle(
-          getClusterStyleFunc(
-            annotationGroup.style,
-            annotationGroup.layers[1].getSource(),
-          ),
+    this._getBulkAnnotationManager().setAnnotationGroupStyle(
+      annotationGroupUID,
+      styleOptions,
+    )
+    const mirror = this[_annotationGroups][annotationGroupUID]
+    if (mirror) {
+      mirror.style =
+        this._getBulkAnnotationManager().getAnnotationGroupStyle(
+          annotationGroupUID,
         )
-      } else {
-        annotationGroup.layers[1].setStyle(
-          this.getGraphicTypeLayerStyle(annotationGroup),
-        )
-      }
     }
   }
 
@@ -6627,6 +6206,8 @@ class VolumeImageViewer {
     return {
       opacity: annotationGroup.defaultStyle.opacity,
       color: annotationGroup.defaultStyle.color,
+      filled: annotationGroup.defaultStyle.filled,
+      fillOpacity: annotationGroup.defaultStyle.fillOpacity,
     }
   }
 
@@ -6655,6 +6236,8 @@ class VolumeImageViewer {
     return {
       opacity: annotationGroup.style.opacity,
       color: annotationGroup.style.color,
+      filled: annotationGroup.style.filled,
+      fillOpacity: annotationGroup.style.fillOpacity,
       measurement: annotationGroup.style.measurement,
     }
   }
@@ -6869,6 +6452,63 @@ class VolumeImageViewer {
     /** Tiles of this LABELMAP instance, retrieved once for all its segments */
     const labelmapTileCache = isLabelmap ? new Map() : undefined
 
+    /**
+     * Tiled LABELMAP, BINARY and FRACTIONAL segmentations are drawn with
+     * deck.gl, by the viewer's shared overlay (`segmentationRenderer: 'openlayers'`, or
+     * `labelmapRenderer: 'openlayers'` for LABELMAP, keeps one OpenLayers
+     * layer per segment). A LABELMAP instance is one layer whose label
+     * values are colored through a lookup table; each BINARY segment has
+     * its own frames, so it is an instance of its own with labels 0 and 1;
+     * a FRACTIONAL segment too, its values colored through its palette.
+     */
+    const isBinary = refSegmentation.SegmentationType === 'BINARY'
+    const useDeckRenderer =
+      (isLabelmap || isBinary || isFractional) &&
+      this[_options].segmentationRenderer !== 'openlayers' &&
+      !(isLabelmap && this[_options].labelmapRenderer === 'openlayers')
+    const deckInstanceOptions = {
+      fittedPyramid,
+      tileGrid,
+      refSegmentation,
+      /** Labels drawn as interpolated OpenLayers masks; fractions blended */
+      interpolate: this[_segmentationInterpolate],
+      minResolution:
+        this[_mapViewResolutions] === undefined || !hasMatchingLevels
+          ? undefined
+          : minZoomLevel > 0
+            ? this[_pyramid].resolutions[minZoomLevel]
+            : undefined,
+    }
+    /**
+     * Frames placed one by one (TILED_SPARSE frames whose offsets a shared
+     * tile grid cannot hold) are drawn by deck.gl too, each at its own
+     * placement, with a stamp over each frame while it is small on screen
+     */
+    const perFrameOptions = {
+      fittedPyramid,
+      refSegmentation,
+      interpolate: this[_segmentationInterpolate],
+      fitResolution: fittedPyramid.fitResolution ?? coordinateScaleFactor,
+    }
+    const firstSegmentNumber = Number(
+      refSegmentation.SegmentSequence[0].SegmentNumber,
+    )
+    let labelmapDeckInstance
+    if (useDeckRenderer && isLabelmap) {
+      labelmapDeckInstance = fittedPyramid.usePerFramePlacement
+        ? this._addPerFrameDeckInstance({
+            ...perFrameOptions,
+            key: refSegmentation.SeriesInstanceUID,
+            channel: firstSegmentNumber,
+            labelsPerFrame: true,
+          })
+        : this._addSegmentationDeckInstance({
+            ...deckInstanceOptions,
+            key: refSegmentation.SeriesInstanceUID,
+            channel: firstSegmentNumber,
+          })
+    }
+
     refSegmentation.SegmentSequence.forEach((item, _index) => {
       const segmentNumber = Number(item.SegmentNumber)
       logger.info(`add segment #${segmentNumber}`)
@@ -7061,7 +6701,31 @@ class VolumeImageViewer {
        * at the PlanePosition extent keeps alignment. Overview stamps cover
        * resolutions where that raster is skipped or samples to empty.
        */
-      if (fittedPyramid.usePerFramePlacement) {
+      if (fittedPyramid.usePerFramePlacement && useDeckRenderer) {
+        const instance =
+          labelmapDeckInstance ??
+          this._addPerFrameDeckInstance({
+            ...perFrameOptions,
+            key: `${refSegmentation.SeriesInstanceUID}:${segmentNumber}`,
+            channel: segmentNumber,
+            binary: isBinary,
+          })
+        segment.layer = isFractional
+          ? createValueTableProxyLayer(this._labelmapDeckLayers, instance, {
+              opacity: segment.style.opacity,
+              table: _getSegmentValueTable(segment),
+            })
+          : createLabelProxyLayer(
+              this._labelmapDeckLayers,
+              instance,
+              isLabelmap ? segmentNumber : 1,
+              {
+                opacity: segment.style.opacity,
+                color: _getLabelmapSegmentColor(segment),
+              },
+            )
+        segment.hasLoader = true
+      } else if (fittedPyramid.usePerFramePlacement) {
         const segMetadata =
           fittedPyramid.metadata[fittedPyramid.metadata.length - 1]
         const fitResolution =
@@ -7150,6 +6814,43 @@ class VolumeImageViewer {
            */
           opacity: segment.style.opacity,
         })
+      } else if (useDeckRenderer && isFractional) {
+        /** Fractional values are colored through the segment's palette */
+        const instance = this._addSegmentationDeckInstance({
+          ...deckInstanceOptions,
+          key: `${refSegmentation.SeriesInstanceUID}:${segmentNumber}`,
+          channel: segmentNumber,
+          interpolate: this[_segmentationInterpolate],
+        })
+        segment.layer = createValueTableProxyLayer(
+          this._labelmapDeckLayers,
+          instance,
+          {
+            opacity: segment.style.opacity,
+            table: _getSegmentValueTable(segment),
+          },
+        )
+        segment.hasLoader = true
+      } else if (useDeckRenderer) {
+        /** A BINARY segment's frames hold 1 where the segment is */
+        const instance =
+          labelmapDeckInstance ??
+          this._addSegmentationDeckInstance({
+            ...deckInstanceOptions,
+            key: `${refSegmentation.SeriesInstanceUID}:${segmentNumber}`,
+            channel: segmentNumber,
+            binary: true,
+          })
+        segment.layer = createLabelProxyLayer(
+          this._labelmapDeckLayers,
+          instance,
+          isLabelmap ? segmentNumber : 1,
+          {
+            opacity: segment.style.opacity,
+            color: _getLabelmapSegmentColor(segment),
+          },
+        )
+        segment.hasLoader = true
       } else {
         segment.onTileLoadError = (event) => {
           /**
@@ -7215,7 +6916,9 @@ class VolumeImageViewer {
         })
       }
 
-      this[_map].addLayer(segment.layer)
+      if (!segment.layer.isLabelmapDeckProxy) {
+        this[_map].addLayer(segment.layer)
+      }
       this[_segments][segmentUID] = segment
     })
   }
@@ -8303,6 +8006,39 @@ class VolumeImageViewer {
         hasLoader: false,
       }
 
+      if (this[_options].parametricMapRenderer !== 'openlayers') {
+        /**
+         * Drawn with deck.gl by the shared overlay: float values mapped
+         * through the window onto the palette in the shader
+         */
+        const instance = this._addSegmentationDeckInstance({
+          key: `mapping:${refInstance.SeriesInstanceUID}:${mappingNumber}`,
+          fittedPyramid,
+          tileGrid,
+          sopClassUID: Enums.SOPClassUIDs.PARAMETRIC_MAP,
+          bitsAllocated: refInstance.BitsAllocated,
+          channel: mappingNumber,
+          float: true,
+          interpolate: this[_parametricMapInterpolate],
+        })
+        mapping.layer = createFloatMapProxyLayer(
+          this._labelmapDeckLayers,
+          instance,
+          {
+            palette: mapping.style.paletteColorLookupTable.data,
+            window: [
+              windowCenter - windowWidth / 2,
+              windowCenter + windowWidth / 2,
+            ],
+            opacity: mapping.style.opacity,
+          },
+        )
+        mapping.hasLoader = true
+        this[_mappings][mappingUID] = mapping
+        index += 1
+        continue
+      }
+
       const source = new DataTileSource({
         tileGrid,
         projection: this[_projection],
@@ -8530,7 +8266,12 @@ class VolumeImageViewer {
       )
       styleVariables.windowCenter = windowCenter
       styleVariables.windowWidth = windowWidth
-      mapping.layer.updateStyleVariables(styleVariables)
+      if (mapping.layer.setFloatStyle != null) {
+        /** Drawn with deck.gl: the limit values are the palette's window */
+        mapping.layer.setFloatStyle({ window: mapping.style.limitValues })
+      } else {
+        mapping.layer.updateStyleVariables(styleVariables)
+      }
     }
 
     if (
@@ -8539,17 +8280,7 @@ class VolumeImageViewer {
     ) {
       mapping.style.paletteColorLookupTable =
         styleOptions.paletteColorLookupTable
-      const [palWindowCenter, palWindowWidth] = createWindow(
-        mapping.style.limitValues[0],
-        mapping.style.limitValues[1],
-      )
-      mapping.layer.setStyle(
-        _getColorPaletteStyleForParametricMappingTileLayer({
-          windowCenter: palWindowCenter,
-          windowWidth: palWindowWidth,
-          colormap: mapping.style.paletteColorLookupTable.data,
-        }),
-      )
+      _applyParameterMappingPalette(mapping)
     }
 
     this._syncStackedDerivedLegendOverlays()

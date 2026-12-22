@@ -68,6 +68,10 @@ build/
 dist/
 .vscode/
 
+# Playwright (e2e/)
+test-results/
+playwright-report/
+
 # misc
 .DS_Store
 .env.local
