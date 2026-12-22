@@ -72,6 +72,16 @@ const DICOMMicroscopyViewer = (
 
 Using a subdirectory isolates the dependencies that are unique to `dicom-microscopy-viewer`.
 
+Bundlers such as Vite and webpack 5 import a third build, `dist/esm/`, and emit its web worker and `.wasm` files with the application. With Vite, exclude the package from dependency pre-bundling:
+
+```js
+export default {
+  optimizeDeps: { exclude: ['dicom-microscopy-viewer'] },
+}
+```
+
+The other two builds load the web worker from `window.PUBLIC_LIB_URL` (`/static/js/` by default), where the application serves `dist/dynamic-import/`. Setting it also overrides the bundler.
+
 ### Basic usage
 
 The viewer can be embedded in any website. To do so:
