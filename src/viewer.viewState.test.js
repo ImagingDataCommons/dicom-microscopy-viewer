@@ -420,3 +420,38 @@ describe('VolumeImageViewer preload option', () => {
     expect(preloadOf({ preload: true })).toContain(1)
   })
 })
+
+describe('VolumeImageViewer tile cache', () => {
+  const { _getTilesCacheSize } = require('./viewer.js')
+  const TileGrid = require('ol/tilegrid/TileGrid').default
+  const cacheSizeFor = (...tileSizes) =>
+    _getTilesCacheSize(
+      new TileGrid({
+        origin: [0, 0],
+        resolutions: tileSizes.map((_, i) => 2 ** (tileSizes.length - 1 - i)),
+        tileSizes,
+      }),
+    )
+
+  it('caches fewer large tiles, by those of the finest level', () => {
+    expect(cacheSizeFor([240, 240])).toBe(1000)
+    expect(cacheSizeFor([512, 512])).toBe(512)
+    expect(cacheSizeFor([1024, 1024], [240, 240])).toBe(1000)
+    expect(cacheSizeFor(1024)).toBe(128)
+  })
+
+  it('looks ahead on the slide, and keeps a size the application sets', () => {
+    const viewer = new dmv.viewer.VolumeImageViewer({
+      client: { retrieveBulkData: () => Promise.resolve([]) },
+      metadata: testCase1.images.map(
+        (metadata) =>
+          new dmv.metadata.VLWholeSlideMicroscopyImage({ metadata }),
+      ),
+      tilesCacheSize: 7,
+    })
+    const [layer] = getInternalMap(viewer).getLayers().getArray()
+    expect(layer.getCacheSize()).toBe(7)
+    expect(layer.get('lookAhead')).toBeGreaterThan(0)
+    viewer.cleanup()
+  })
+})

@@ -27,6 +27,7 @@ import OlMap from 'ol/Map'
 import { unByKey } from 'ol/Observable'
 import Overlay from 'ol/Overlay'
 import Projection from 'ol/proj/Projection'
+import { toSize } from 'ol/size'
 import Cluster from 'ol/source/Cluster'
 import DataTileSource from 'ol/source/DataTile'
 import Static from 'ol/source/ImageStatic'
@@ -225,8 +226,10 @@ function _createLikeDataTileSource(source, loader, onTileLoadError) {
  * on screen. Setting the source on its layer would drop them and leave the
  * viewport blank until the new tiles load. Instead the new source gets its
  * own layer directly above the current one; its tiles cover the old ones as
- * they arrive, and the old layer is removed once the map has rendered every
- * tile in view.
+ * they arrive. The old layer loads no more tiles ahead, and is removed once a
+ * frame draws all tiles in view from the new source, or the new layer is
+ * hidden. The map's next `rendercomplete` removes it in any other case, such
+ * as a tile that fails to load.
  *
  * @param {import('ol/Map').default} map - Map showing the layer
  * @param {Object} item - Optical path whose `layer` gets the source; needs
@@ -252,18 +255,30 @@ export function _replaceSourceKeepingTiles(map, item, source, isCleanedUp) {
   layer.setOpacity(previousLayer.getOpacity())
   layers.insertAt(index + 1, layer)
   item.layer = layer
+  previousLayer.set('lookAhead', 0)
 
-  map.once('rendercomplete', () => {
+  const events = ['postrender', 'rendercomplete']
+  const removePreviousLayer = (event) => {
     if (isCleanedUp()) {
+      map.un(events, removePreviousLayer)
       return
     }
+    if (
+      event.type === 'postrender' &&
+      layer.getVisible() &&
+      !(layer.hasRenderer() && layer.getRenderer().renderComplete)
+    ) {
+      return
+    }
+    map.un(events, removePreviousLayer)
     layers.remove(previousLayer)
     previousLayer.dispose()
     /** The overview may still draw from the previous source */
     if (item.overviewLayer?.getSource() !== previousSource) {
       disposeDetachedSource(previousSource)
     }
-  })
+  }
+  map.on(events, removePreviousLayer)
   map.render()
 }
 
@@ -399,6 +414,49 @@ const SEGMENT_OVERVIEW_LAYER = 'segmentOverview'
  * HTTP/1.1 connections per host; over HTTP/2 the server sees them all.
  */
 const MAX_TILES_LOADING = 64
+
+/**
+ * The slide's layers load tiles outside the viewport, those ahead of the last
+ * pan first, so that a pan finds them ready. No such tile is requested while
+ * this many tiles are pending, to keep the connections and decoders free for
+ * the tiles in view.
+ */
+const LOOK_AHEAD_MAX_PENDING = 8
+
+/**
+ * Default limits of a layer's tile cache; the stricter one applies. The tiles
+ * one frame needs always stay cached, so a large view can exceed the limit.
+ */
+const TILES_CACHE_MAX_COUNT = 1000
+const TILES_CACHE_MAX_BYTES = 1024 ** 3
+
+/**
+ * A cached tile holds its decoded pixels and their texture: 3 + 4 bytes per
+ * pixel for color, 4 + 4 for monochrome.
+ */
+const TILES_CACHE_BYTES_PER_PIXEL = 8
+
+/**
+ * Number of tiles to cache for a layer. By default fewer for large tiles, which
+ * would otherwise take several gigabytes. The finest level decides: a coarse
+ * one can be a single large frame, such as a thumbnail.
+ *
+ * @param {import('ol/tilegrid/TileGrid').default} tileGrid
+ * @param {number} [tilesCacheSize] - Number the application set
+ * @returns {number}
+ */
+export function _getTilesCacheSize(tileGrid, tilesCacheSize) {
+  const [width, height] = toSize(tileGrid.getTileSize(tileGrid.getMaxZoom()))
+  return (
+    tilesCacheSize ??
+    Math.min(
+      TILES_CACHE_MAX_COUNT,
+      Math.ceil(
+        TILES_CACHE_MAX_BYTES / (width * height * TILES_CACHE_BYTES_PER_PIXEL),
+      ),
+    )
+  )
+}
 
 /**
  * Whether a layer holds annotation features for click / hover handling.
@@ -1429,8 +1487,11 @@ class VolumeImageViewer {
    * construction time (affects all viewers and workers). Host apps should
    * prefer {@link setLogLevel} at startup instead.
    * @param {string} [options.logger.level] - DEBUG, LOG, WARN, ERROR, or NONE
-   * @param {number} [options.tilesCacheSize=1000] - Number of tiles that should
-   * be cached to avoid repeated retrieval for the DICOMweb server
+   * @param {number} [options.tilesCacheSize] - Number of tiles that each layer
+   * should cache to avoid repeated retrieval from the DICOMweb server. By
+   * default 1000, or fewer for large tiles so that a layer's cache takes about
+   * 1 GiB (128 tiles of 1024 x 1024 pixels). A cache exceeds this number, set or
+   * default, while the view and the tiles loaded ahead of it need more tiles
    * @param {number[]} [options.primaryColor=[255, 234, 0]] - Primary color of
    * the application
    * @param {number[]} [options.highlightColor=[140, 184, 198]] - Color that
@@ -1567,10 +1628,6 @@ class VolumeImageViewer {
     const { preload } = this[_options]
     this[_options].preload =
       preload === true || (Number.isFinite(preload) && preload > 0)
-
-    if (this[_options].tilesCacheSize == null) {
-      this[_options].tilesCacheSize = 1000
-    }
 
     if (this[_options].controls == null) {
       this[_options].controls = []
@@ -1893,7 +1950,11 @@ class VolumeImageViewer {
           style: layerStyle,
           visible: false,
           useInterimTilesOnError: false,
-          cacheSize: this[_options].tilesCacheSize,
+          cacheSize: _getTilesCacheSize(
+            this[_tileGrid],
+            this[_options].tilesCacheSize,
+          ),
+          lookAhead: LOOK_AHEAD_MAX_PENDING,
         })
         opticalPath.layer.on('precompose', (event) => {
           const gl = event.context
@@ -1994,7 +2055,11 @@ class VolumeImageViewer {
           extent: this[_tileGrid].extent,
           preload: this[_options].preload ? 1 : 0,
           useInterimTilesOnError: false,
-          cacheSize: this[_options].tilesCacheSize,
+          cacheSize: _getTilesCacheSize(
+            this[_tileGrid],
+            this[_options].tilesCacheSize,
+          ),
+          lookAhead: LOOK_AHEAD_MAX_PENDING,
         })
         layer.on('precompose', (event) => {
           const gl = event.context
@@ -7196,7 +7261,10 @@ class VolumeImageViewer {
           transition: 0,
           style: paletteStyle,
           useInterimTilesOnError: false,
-          cacheSize: this[_options].tilesCacheSize,
+          cacheSize: _getTilesCacheSize(
+            tileGrid,
+            this[_options].tilesCacheSize,
+          ),
           /**
            * Only clamp overlay visibility to matching pyramid levels. For
            * non-matching (fitted) single-level SEGs, min/max zoom map to the
