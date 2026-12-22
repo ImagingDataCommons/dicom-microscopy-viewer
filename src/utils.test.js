@@ -376,3 +376,19 @@ describe('test detectDisplayColorSpace function', () => {
 
 })
 
+
+describe('_generateUID', () => {
+  it('derives the same UID from a value as uuid 9 did', () => {
+    /** Value computed with uuid 9.0.1, before the update to 11 */
+    expect(utils._generateUID({ value: 'slide-1' })).toBe(
+      '2.25.101781898141842757058472636462185024182',
+    )
+  })
+
+  it('creates a new UID under the 2.25 root without a value', () => {
+    const first = utils._generateUID()
+    const second = utils._generateUID()
+    expect(first).toMatch(/^2\.25\.\d+$/)
+    expect(second).not.toBe(first)
+  })
+})
