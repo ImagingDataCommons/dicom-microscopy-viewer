@@ -71,6 +71,7 @@ import Enums from './enums'
 import publish from './eventPublisher'
 import EVENT from './events'
 import { applyViewerOptions, logger } from './logger.js'
+import _MagnificationControl from './magnificationControl.js'
 import { _groupFramesPerMapping, ParameterMapping } from './mapping.js'
 import { VLWholeSlideMicroscopyImage } from './metadata.js'
 import Observable from './observable.js'
@@ -1421,7 +1422,8 @@ class VolumeImageViewer {
    * @param {boolean} [options.preload=false] - Whether the next coarser
    * resolution level should be preloaded; a positive number also turns it on
    * @param {string[]} [options.controls=[]] - Names of viewer control elements
-   * that should be included in the viewport
+   * that should be included in the viewport: "fullscreen", "magnification",
+   * "overview", "position" or "zoom"
    * @param {boolean} [options.debug=false] - Whether debug features should be
    * turned on (e.g., display of tile boundaries). When true, also enables
    * verbose library logging at DEBUG level unless `options.logger` is set.
@@ -2302,6 +2304,10 @@ class VolumeImageViewer {
           return `(${x}, ${y})`
         },
       })
+    }
+
+    if (this[_options].controls.has('magnification')) {
+      this[_controls].magnification = new _MagnificationControl()
     }
 
     for (const name in this[_controls]) {
@@ -4242,6 +4248,19 @@ class VolumeImageViewer {
       positionElement.style.borderRadius = '4px'
       styleControlElement(positionElement)
       positionElement.style.margin = '0'
+    }
+
+    if (this[_controls].magnification != null) {
+      const magnificationElement = this[_controls].magnification.element
+      magnificationElement.style.position = 'absolute'
+      magnificationElement.style.right = '8px'
+      /** Directly above the scale element */
+      magnificationElement.style.bottom = '32px'
+      magnificationElement.style.fontWeight = '600'
+      magnificationElement.style.fontSize = '10px'
+      magnificationElement.style.borderRadius = '4px'
+      styleControlElement(magnificationElement)
+      magnificationElement.style.margin = '0'
     }
   }
 
