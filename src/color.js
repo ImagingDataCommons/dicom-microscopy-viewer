@@ -495,42 +495,69 @@ class PaletteColorLookupTable {
     return this[_attrs].applyDisplayGammaCorrection
   }
 
+  /**
+   * Expand Segmented Palette Color Lookup Table Data.
+   *
+   * See DICOM PS3.3 C.7.9.2 for the discrete, linear and indirect segments.
+   *
+   * @param {Uint16Array} segmentedData - Segmented LUT data as 16-bit words
+   *
+   * @returns {Uint8Array|Uint16Array} LUT data
+   *
+   * @private
+   */
   _expandSegmentedLUTData(segmentedData) {
     const lut = new this[_attrs].DataType(this[_attrs].numberOfEntries)
     let offset = 0
-    for (let i = 0; i < segmentedData.length; i++) {
-      const opcode = segmentedData[i++]
+
+    /** Expand the segment at the given index and return the index after it */
+    const expandSegment = (index, isCopy) => {
+      const opcode = segmentedData[index]
+      const length = segmentedData[index + 1]
+      const start = index + 2
+      /** Entries that do not fit into the table are left out */
+      const count = Math.min(length, lut.length - offset)
       if (opcode === 0) {
-        // Discrete
-        const length = segmentedData[i++]
-        const value = segmentedData[i]
-        for (let j = offset; j < offset + length; j++) {
-          lut[j] = value
+        /** Discrete: one value for each entry */
+        for (let j = 0; j < count; j++) {
+          lut[offset + j] = segmentedData[start + j]
         }
-        offset += length
-      } else if (opcode === 1) {
-        // Linear (interpolation)
-        const length = segmentedData[i++]
-        const endpoint = segmentedData[i]
-        const startpoint = lut[offset - 1]
-        const step = (endpoint - startpoint) / (length - 1)
-        for (let j = 0; j < length; j++) {
-          const value = startpoint + Math.round(j * step)
-          lut[offset + j] = value
-        }
-        offset += length
-      } else if (opcode === 2) {
-        // TODO
-        throw new Error(
-          'Indirect segment type is not yet supported for ' +
-            'Segmented Palette Color Lookup Table.',
-        )
-      } else {
-        throw new Error(
-          'Encountered unexpected segment type is not yet supported for ' +
-            'Segmented Palette Color Lookup Table.',
-        )
+        offset += count
+        return start + length
       }
+      if (opcode === 1) {
+        /** Linear: from the last entry of the previous segment to the endpoint */
+        const endpoint = segmentedData[start]
+        const startpoint = lut[offset - 1]
+        const difference = endpoint - startpoint
+        for (let j = 0; j < count; j++) {
+          lut[offset + j] = Math.round(
+            startpoint + ((j + 1) * difference) / length,
+          )
+        }
+        offset += count
+        return start + 1
+      }
+      if (opcode === 2 && !isCopy) {
+        /** Indirect: copy segments, whose position is given in bytes */
+        const byteOffset =
+          segmentedData[start] + segmentedData[start + 1] * 2 ** 16
+        let copyIndex = byteOffset / 2
+        for (let j = 0; j < length && offset < lut.length; j++) {
+          copyIndex = expandSegment(copyIndex, true)
+        }
+        return start + 2
+      }
+      throw new Error(
+        `Encountered unexpected segment type "${opcode}" in ` +
+          'Segmented Palette Color Lookup Table Data.',
+      )
+    }
+
+    /** Every segment has more than one word, a single last word is padding */
+    let index = 0
+    while (index + 1 < segmentedData.length && offset < lut.length) {
+      index = expandSegment(index, false)
     }
     return lut
   }
