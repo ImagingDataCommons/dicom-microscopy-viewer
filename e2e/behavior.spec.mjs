@@ -280,7 +280,10 @@ test.describe('bulk annotations', () => {
       window.e2e.hideSlide()
     }, groups)
     await page.evaluate((v) => window.e2e.setView(v), view)
-    expect((await measure(page)).drawn).toBeGreaterThan(0)
+    /** deck.gl itself may still be loading, which nothing reports */
+    await expect
+      .poll(async () => (await measure(page)).drawn)
+      .toBeGreaterThan(0)
   })
 
   test('draws filled groups from the UMD bundle', async ({ page }) => {
