@@ -10,6 +10,8 @@
  * - renderer: `openlayers` draws segmentations and parametric maps with
  *   OpenLayers in a build that would use deck.gl
  * - server, study, slide: the slide to open
+ * - lib: where the host says the library's files are, instead of the build's
+ *   folder
  * - deferRender=1: create the viewer but leave `render()` to the spec
  * - analysis=1: no viewer, only the screenshot analysis (`coverage`,
  *   `compare`)
@@ -62,7 +64,7 @@ if (params.get('analysis') === '1') {
 } else {
   const build = BUILDS[config.build]
   window.PUBLIC_URL = '/'
-  window.PUBLIC_LIB_URL = build.lib
+  window.PUBLIC_LIB_URL = params.get('lib') || build.lib
   const script = document.createElement('script')
   script.src = build.lib + build.script
   script.onload = () => {
@@ -214,6 +216,66 @@ e2e.hideSlide = () => {
   }
 }
 
+/** Show every item of every derived data type, with its default style */
+e2e.showAll = () => {
+  const viewer = e2e.viewer
+  for (const segment of viewer.getAllSegments()) {
+    viewer.showSegment(segment.uid)
+  }
+  for (const mapping of viewer.getAllParameterMappings()) {
+    viewer.showParameterMapping(mapping.uid)
+  }
+  for (const group of viewer.getAllAnnotationGroups()) {
+    viewer.showAnnotationGroup(group.uid)
+  }
+}
+
+/**
+ * Record the details of a viewer event in `e2e.recorded[name]`. ROIs are summarized, as they do not serialize.
+ */
+e2e.recorded = {}
+e2e.record = (name) => {
+  const summarize = (roi) => ({
+    uid: roi.uid,
+    graphicType: roi.scoord3d.graphicType,
+    graphicData: roi.scoord3d.graphicData,
+    evaluations: roi.evaluations.map(
+      (item) => item.ConceptCodeSequence[0].CodeMeaning,
+    ),
+    measurements: roi.measurements.map((item) => ({
+      name: item.ConceptNameCodeSequence[0].CodeMeaning,
+      value: Number(item.MeasuredValueSequence[0].NumericValue),
+    })),
+  })
+  e2e.recorded[name] = []
+  const type = window.dicomMicroscopyViewer.events.EVENTS[name]
+  document.addEventListener(type, (event) => {
+    const payload = event.detail?.payload
+    e2e.recorded[name].push(
+      payload?.scoord3d != null
+        ? summarize(payload)
+        : payload?.rois != null
+          ? { rois: payload.rois.map(summarize) }
+          : payload?.features != null
+            ? {
+                features: payload.features.map((item) => ({
+                  annotationGroupUID: item.annotationGroupUID,
+                  roi: summarize(item.feature),
+                })),
+              }
+            : JSON.parse(JSON.stringify(payload ?? null)),
+    )
+  })
+}
+
+/** Position in the page of a (column, row) of the full resolution image */
+e2e.toScreen = ([column, row]) => {
+  const map = e2e.viewer.getMap()
+  const [x, y] = map.getPixelFromCoordinate([column, -(row + 1)])
+  const box = map.getTargetElement().getBoundingClientRect()
+  return { x: box.left + x, y: box.top + y }
+}
+
 /**
  * Center the view on a fraction of the slide's extent (0, 0 top left) at
  * `zoom` times the resolution that fits the whole slide.
@@ -257,7 +319,8 @@ e2e.settle = async ({ quietMs = 1500, timeoutMs = 120_000 } = {}) => {
     const pending =
       e2e.framesStarted - e2e.framesEnded > 0 ||
       e2e.loadsStarted - e2e.loadsEnded > 0 ||
-      deckTilesPending() > 0
+      deckTilesPending() > 0 ||
+      map.getView().getAnimating()
     if (pending) {
       e2e.lastActivityAt = performance.now()
     } else if (performance.now() - e2e.lastActivityAt >= quietMs) {

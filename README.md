@@ -288,7 +288,9 @@ from the [IDC](https://imaging.datacommons.cancer.gov/) DICOMweb proxy in
 Chromium, so they need network access and a build (`pnpm run build`). Each
 derived data type drawn with deck.gl is compared with the same data drawn
 by the last release (`dmv-baseline`, OpenLayers renderers), and the viewer
-API for it (show, hide, style, remove) is exercised:
+API for it (show, hide, style, remove, picking) is exercised. What no public
+series covers, such as every graphic type of bulk annotations, is generated
+(`e2e/synthetic.mjs`):
 
 ```bash
 pnpm exec playwright install chromium

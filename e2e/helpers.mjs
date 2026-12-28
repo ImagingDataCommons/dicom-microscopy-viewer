@@ -11,12 +11,23 @@ import { expect } from '@playwright/test'
  * @param {'default'|'openlayers'} [options.renderer]
  * @param {boolean} [options.deferRender] - Leave `viewer.render()` to the
  *   spec (`window.e2e.render()`)
+ * @param {string} [options.lib] - Where the host says the library's files are
  */
 export async function openViewer(
   page,
-  { study, slide, build = 'pr', renderer = 'default', deferRender = false },
+  {
+    study,
+    slide,
+    build = 'pr',
+    renderer = 'default',
+    deferRender = false,
+    lib,
+  },
 ) {
   const query = new URLSearchParams({ study, slide, build, renderer })
+  if (lib != null) {
+    query.set('lib', lib)
+  }
   if (deferRender) {
     query.set('deferRender', '1')
   }
