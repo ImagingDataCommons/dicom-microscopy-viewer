@@ -323,6 +323,17 @@ export const getRectangleFeature = ({
 }
 
 /**
+ * Check if the x and y (or column and row) values of a coordinate are numbers.
+ * Zero is a valid value.
+ *
+ * @param {number[]} coordinate - Coordinate
+ * @returns {boolean} yes/no answer
+ * @private
+ */
+const isValidCoordinate = (coordinate) =>
+  Number.isFinite(coordinate[0]) && Number.isFinite(coordinate[1])
+
+/**
  * Get polygon feature from bulk data annotation data
  *
  * @param {*} param0
@@ -342,28 +353,18 @@ export const getPolygonFeature = ({
   annotationGroup,
   annotationCoordinateType,
 }) => {
+  /** The index list holds the one-based position of each first coordinate */
   const offset = graphicIndex[annotationIndex] - 1
+  const end =
+    annotationIndex < numberOfAnnotations - 1
+      ? Math.min(graphicIndex[annotationIndex + 1] - 1, graphicData.length)
+      : graphicData.length
 
-  const Geometry =
-    graphicType === 'POLYLINE' ? LineStringGeometry : PolygonGeometry
+  const vertices = []
+  for (let j = offset; j < end; j += coordinateDimensionality) {
+    let coordinate = _getCoordinates(graphicData, j, commonZCoordinate)
 
-  let annotationLength
-  if (annotationIndex < numberOfAnnotations - 1) {
-    annotationLength = graphicIndex[annotationIndex + 1] - offset
-  } else {
-    annotationLength = graphicData.length
-  }
-
-  const polygonCoordinates = []
-  const roof = offset + annotationLength
-  for (let j = offset; j < roof; j++) {
-    let coordinate = _getCoordinates(
-      graphicData,
-      j === offset + annotationLength - 1 ? offset : j,
-      commonZCoordinate,
-    )
-
-    if (!coordinate?.[0] || !coordinate[1]) {
+    if (!isValidCoordinate(coordinate)) {
       continue
     }
 
@@ -383,17 +384,18 @@ export const getPolygonFeature = ({
       affineInverse,
     )
 
-    polygonCoordinates.push(coordinate)
-
-    /** Jump to the next point: (x, y) if 2 or (x, y, z) if 3 */
-    j += coordinateDimensionality - 1
+    vertices.push(coordinate)
   }
 
-  return new Feature({
-    geometry: new Geometry(
-      graphicType === 'POLYLINE' ? polygonCoordinates : [polygonCoordinates],
-    ),
-  })
+  if (graphicType === 'POLYLINE') {
+    return new Feature({ geometry: new LineStringGeometry(vertices) })
+  }
+
+  /** The first vertex is not repeated in the data, but closes the ring */
+  if (vertices.length > 0) {
+    vertices.push(vertices[0])
+  }
+  return new Feature({ geometry: new PolygonGeometry([vertices]) })
 }
 
 /**
@@ -405,6 +407,7 @@ export const getPolygonFeature = ({
 export const getPointFeature = ({
   graphicIndex,
   graphicData,
+  graphicType,
   numberOfAnnotations,
   annotationIndex,
   pyramid,
@@ -420,12 +423,15 @@ export const getPointFeature = ({
     const offset = graphicIndex[annotationIndex] - 1
     coordinate = _getCoordinates(graphicData, offset, commonZCoordinate)
   } else {
+    /** Rectangles and ellipses have four points, use the first one of them */
+    const hasFourPoints =
+      graphicType === 'RECTANGLE' || graphicType === 'ELLIPSE'
     coordinate = _getPoint(
       graphicData,
       graphicIndex,
       coordinateDimensionality,
       commonZCoordinate,
-      annotationIndex,
+      hasFourPoints ? annotationIndex * 4 : annotationIndex,
       numberOfAnnotations,
     )
   }
@@ -507,7 +513,7 @@ export const getFeaturesFromBulkAnnotations = ({
         commonZCoordinate,
       )
 
-      if (!firstCoordinate?.[0] || !firstCoordinate[1]) {
+      if (!isValidCoordinate(firstCoordinate)) {
         continue
       }
 
