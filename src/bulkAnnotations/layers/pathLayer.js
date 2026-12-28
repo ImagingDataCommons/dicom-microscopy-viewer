@@ -1,5 +1,6 @@
 import { DataFilterExtension } from '@deck.gl/extensions'
 import { PathLayer } from '@deck.gl/layers'
+import { filterableLayerId } from './layerId.js'
 
 /**
  * Create a binary-attribute `PathLayer` for bulk annotation polygon /
@@ -56,7 +57,7 @@ export function createPathLayer({
   const hasFilter = layerData.attributes?.getFilterValue != null
 
   return new PathLayer({
-    id,
+    id: filterableLayerId(id, hasFilter),
     data: layerData,
     _pathType: 'open',
     positionFormat: 'XY',

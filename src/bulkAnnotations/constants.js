@@ -27,8 +27,8 @@ export const BULK_LOD_MIN_ANNOTATIONS = 5000
 /** Default pyramid levels from finest that show full paths (rest = centroids). */
 export const BULK_LOD_DEFAULT_LEVELS_FROM_FINEST = 1
 
-/** Physical centroid diameter in millimeters (~5 µm), matching viewer.js. */
-export const BULK_CENTROID_DIAMETER_MM = 5e-3
+/** Physical diameter of the annotations of a POINT group, in millimeters. */
+export const BULK_POINT_DIAMETER_MM = 5e-3
 
 /** Path stroke width in CSS pixels. */
 export const BULK_PATH_STROKE_PX = 2.5
@@ -50,9 +50,12 @@ export const BULK_SOFTWARE_MAX_PATH_VERTICES = 200_000
  */
 export const BULK_SOFTWARE_VIEW_PADDING = 0.25
 
-/** Centroid / point radius clamps in CSS pixels. */
-export const BULK_POINT_RADIUS_MIN_PX = 1
-export const BULK_POINT_RADIUS_MAX_PX = 3.5
+/** Radius of the centroids of a large group, in CSS pixels. */
+export const BULK_CENTROID_RADIUS_PX = 1
+
+/** Radius clamps of the annotations of a POINT group, in CSS pixels. */
+export const BULK_POINT_RADIUS_MIN_PX = 2
+export const BULK_POINT_RADIUS_MAX_PX = 20
 
 /** Ellipse tessellation segment count. */
 export const BULK_ELLIPSE_SEGMENTS = 64

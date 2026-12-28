@@ -29,6 +29,7 @@ import {
   padExtent,
 } from './budget.js'
 import {
+  BULK_CENTROID_RADIUS_PX,
   BULK_DEFAULT_ALPHA,
   BULK_DEFAULT_COLOR,
   BULK_DEFAULT_FILL_OPACITY,
@@ -39,6 +40,8 @@ import {
   BULK_LOD_MIN_ANNOTATIONS,
   BULK_LOD_MIN_VERTICES,
   BULK_PATH_STROKE_PX,
+  BULK_POINT_DIAMETER_MM,
+  BULK_POINT_RADIUS_MAX_PX,
   BULK_POINT_RADIUS_MIN_PX,
   BULK_SOFTWARE_VIEW_PADDING,
   BULK_SPATIAL_TILE_SIZE,
@@ -1247,6 +1250,25 @@ export class BulkAnnotationManager {
     return tileZ >= -levelsFromFinest
   }
 
+  /**
+   * Size of the annotations of a POINT group: a physical diameter, so they
+   * scale with the slide, within bounds that keep them visible when zoomed
+   * out and small when zoomed in.
+   *
+   * @returns {{radiusPixels: number, maxRadiusPixels: number, radiusWorld?: number}}
+   */
+  _pointSize() {
+    const size = {
+      radiusPixels: BULK_POINT_RADIUS_MIN_PX,
+      maxRadiusPixels: BULK_POINT_RADIUS_MAX_PX,
+    }
+    /** World units are pixels of the base level, the last of the pyramid */
+    const spacing = this._getPyramid()?.pixelSpacings?.at(-1)?.[0]
+    return spacing > 0
+      ? { ...size, radiusWorld: BULK_POINT_DIAMETER_MM / 2 / spacing }
+      : size
+  }
+
   _viewRotation() {
     return this._getMap()?.getView?.()?.getRotation?.() ?? 0
   }
@@ -1647,7 +1669,9 @@ export class BulkAnnotationManager {
             filter,
           ),
           color: rgba,
-          radiusPixels: BULK_POINT_RADIUS_MIN_PX,
+          ...(graphicType === 'POINT'
+            ? this._pointSize()
+            : { radiusPixels: BULK_CENTROID_RADIUS_PX }),
           visible: true,
           modelMatrix,
           ...(filter != null ? { filterRange: filter.range } : {}),

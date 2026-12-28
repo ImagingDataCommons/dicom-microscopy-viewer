@@ -1,5 +1,6 @@
 import { DataFilterExtension } from '@deck.gl/extensions'
 import { SolidPolygonLayer } from '@deck.gl/layers'
+import { filterableLayerId } from './layerId.js'
 
 /**
  * Create a binary-attribute `SolidPolygonLayer` for bulk annotation fill
@@ -50,7 +51,7 @@ export function createPolygonLayer({
   const hasFilter = layerData.attributes?.getFilterValue != null
 
   return new SolidPolygonLayer({
-    id,
+    id: filterableLayerId(id, hasFilter),
     data: layerData,
     positionFormat: 'XY',
     filled: true,

@@ -2703,7 +2703,28 @@ class VolumeImageViewer {
         ),
     )
 
-    let clickEvent = null
+    /**
+     * The ROI of the bulk annotation drawn by deck.gl at an event's position.
+     * @private
+     */
+    const pickBulkAnnotationROI = (event) => {
+      if (this[_bulkAnnotationManager] == null || !event.coordinate) {
+        return null
+      }
+      const hit = this[_bulkAnnotationManager].pickAtMapCoordinate(
+        event.coordinate,
+      )
+      if (hit == null) {
+        return null
+      }
+      const record = this[_bulkAnnotationManager].getGroupRecord(
+        hit.annotationGroupUID,
+      )
+      const roi = this._buildBulkAnnotationROI(hit, record)
+      return roi == null
+        ? null
+        : { roi, annotationGroupUID: hit.annotationGroupUID }
+    }
 
     /**
      * Handle pointer movement events.
@@ -2736,22 +2757,12 @@ class VolumeImageViewer {
         }
 
         /** Merge deck.gl bulk-annotation CPU picks (pickable:false on layers). */
-        if (this[_bulkAnnotationManager] != null && event.coordinate) {
-          const hit = this[_bulkAnnotationManager].pickAtMapCoordinate(
-            event.coordinate,
-          )
-          if (hit != null) {
-            const record = this[_bulkAnnotationManager].getGroupRecord(
-              hit.annotationGroupUID,
-            )
-            const roi = this._buildBulkAnnotationROI(hit, record)
-            if (roi != null) {
-              featuresWithROIs.push({
-                feature: roi,
-                annotationGroupUID: hit.annotationGroupUID,
-              })
-            }
-          }
+        const picked = pickBulkAnnotationROI(event)
+        if (picked != null) {
+          featuresWithROIs.push({
+            feature: picked.roi,
+            annotationGroupUID: picked.annotationGroupUID,
+          })
         }
 
         publish(this[_map].getTargetElement(), EVENT.POINTER_MOVE, {
@@ -2782,7 +2793,7 @@ class VolumeImageViewer {
           return
         }
 
-        clickEvent = 'dblclick'
+        let selected = false
         this[_map].forEachFeatureAtPixel(
           event.pixel,
           (feature) => {
@@ -2800,8 +2811,8 @@ class VolumeImageViewer {
                   EVENT.ROI_DOUBLE_CLICKED,
                   roi,
                 )
+                selected = true
               }
-              clickEvent = null
             }
           },
           {
@@ -2809,6 +2820,13 @@ class VolumeImageViewer {
             layerFilter: _isAnnotationFeatureLayer,
           },
         )
+
+        const bulkRoi = selected ? null : pickBulkAnnotationROI(event)?.roi
+        if (bulkRoi != null) {
+          const container = this[_map].getTargetElement()
+          publish(container, EVENT.ROI_SELECTED, bulkRoi)
+          publish(container, EVENT.ROI_DOUBLE_CLICKED, bulkRoi)
+        }
       }),
     )
 
@@ -2818,13 +2836,6 @@ class VolumeImageViewer {
      */
     track(
       this[_map].on('click', (event) => {
-        if (clickEvent === 'dblclick') {
-          event.preventDefault()
-          event.stopPropagation()
-          return
-        }
-
-        clickEvent = 'click'
         const features = this[_map].getFeaturesAtPixel(event.pixel, {
           layerFilter: (layer) => !layer.get(SEGMENT_OVERVIEW_LAYER),
         })
@@ -2838,20 +2849,9 @@ class VolumeImageViewer {
           )
           .filter(Boolean)
 
-        let bulkRoi = null
-        if (this[_bulkAnnotationManager] != null && event.coordinate) {
-          const hit = this[_bulkAnnotationManager].pickAtMapCoordinate(
-            event.coordinate,
-          )
-          if (hit != null) {
-            const record = this[_bulkAnnotationManager].getGroupRecord(
-              hit.annotationGroupUID,
-            )
-            bulkRoi = this._buildBulkAnnotationROI(hit, record)
-            if (bulkRoi != null) {
-              rois.push(bulkRoi)
-            }
-          }
+        const bulkRoi = pickBulkAnnotationROI(event)?.roi ?? null
+        if (bulkRoi != null) {
+          rois.push(bulkRoi)
         }
 
         publish(this[_map].getTargetElement(), EVENT.VIEWPORT_CLICKED, {
@@ -2876,7 +2876,6 @@ class VolumeImageViewer {
                 )
                 selected = true
               }
-              clickEvent = null
             }
           },
           {
@@ -2887,7 +2886,6 @@ class VolumeImageViewer {
 
         if (!selected && bulkRoi != null) {
           publish(this[_map].getTargetElement(), EVENT.ROI_SELECTED, bulkRoi)
-          clickEvent = null
         }
       }),
     )
