@@ -27,6 +27,15 @@ export const BULK_LOD_MIN_ANNOTATIONS = 5000
 /** Default pyramid levels from finest that show full paths (rest = centroids). */
 export const BULK_LOD_DEFAULT_LEVELS_FROM_FINEST = 1
 
+/**
+ * Further out than those levels, a group still shows full paths (and fill)
+ * while the spatial tiles in view hold at most this many path vertices, in at
+ * most this many tiles. So outlines and fill only give way to centroids once
+ * there are too many annotations in view to draw them, not at a fixed zoom.
+ */
+export const BULK_LOD_MAX_VIEW_VERTICES = 500_000
+export const BULK_LOD_MAX_VIEW_TILES = 64
+
 /** Physical diameter of the annotations of a POINT group, in millimeters. */
 export const BULK_POINT_DIAMETER_MM = 5e-3
 

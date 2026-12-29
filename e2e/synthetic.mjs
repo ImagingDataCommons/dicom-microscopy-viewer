@@ -371,35 +371,48 @@ export const annotations3D = annotationSeries(
 )
 
 const MANY_COLUMNS = 100
-const MANY_PITCH = 40
 
-/**
- * 6,000 squares of 30 pixels, 40 apart: enough for the centroids and
- * progressive fill of large groups. Coordinates are bulk data.
- */
-export const manyAnnotations = {
-  ...annotationSeries(
-    '2.25.311830398573532846355960215441962915003',
-    [
+/** 6,000 squares of 30 pixels, `pitch` apart, as bulk data */
+function squares(series, uid, pitch) {
+  const rows = 6000 / MANY_COLUMNS
+  return {
+    ...annotationSeries(
+      series,
       [
-        'POLYGON',
-        {
-          uid: '2.25.311830398573532846355960215441962915106',
-          shapes: Array.from({ length: 6000 }, (_, i) =>
-            rectangle(
-              CX - 2000 + (i % MANY_COLUMNS) * MANY_PITCH,
-              CY - 1200 + Math.floor(i / MANY_COLUMNS) * MANY_PITCH,
-              30,
-              30,
+        [
+          'POLYGON',
+          {
+            uid,
+            shapes: Array.from({ length: 6000 }, (_, i) =>
+              rectangle(
+                CX + ((i % MANY_COLUMNS) - MANY_COLUMNS / 2) * pitch,
+                CY + (Math.floor(i / MANY_COLUMNS) - rows / 2) * pitch,
+                30,
+                30,
+              ),
             ),
-          ),
-        },
+          },
+        ],
       ],
-    ],
-    { asBulkData: true },
-  ),
-  uid: '2.25.311830398573532846355960215441962915106',
+      { asBulkData: true },
+    ),
+    uid,
+  }
 }
+
+/** Enough annotations for the progressive fill of large groups */
+export const manyAnnotations = squares(
+  '2.25.311830398573532846355960215441962915003',
+  '2.25.311830398573532846355960215441962915106',
+  40,
+)
+
+/** As many over half of the slide: too spread out for paths at whole slide */
+export const scatteredAnnotations = squares(
+  '2.25.311830398573532846355960215441962915005',
+  '2.25.311830398573532846355960215441962915108',
+  500,
+)
 
 /** One square of 30,000 pixels, visible at whole slide */
 export const largeAnnotation = {

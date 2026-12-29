@@ -136,4 +136,54 @@ describe('BulkAnnotationManager', () => {
     /** The data retrieved before is drawn, not retrieved again */
     expect(data.fetchGraphicDataForGroup).toHaveBeenCalledTimes(1)
   })
+
+  describe('paths further out than the finest levels', () => {
+    /** `tiles` spatial tiles in a row, each with one path of `vertices` */
+    function group(tiles, vertices) {
+      const keys = Array.from({ length: tiles }, (_, i) => `${i}:0`)
+      return {
+        decoded: {
+          startIndices: Uint32Array.from(
+            { length: tiles + 1 },
+            (_, i) => i * vertices,
+          ),
+        },
+        spatial: {
+          tileBounds: new Map(keys.map((key, i) => [key, [i, 0, i + 1, 1]])),
+          tileAnnotationIndices: new Map(
+            keys.map((key, i) => [key, Uint32Array.of(i)]),
+          ),
+        },
+      }
+    }
+    const everything = [0, 0, 1000, 1]
+
+    it('are drawn while the annotations in view fit', () => {
+      const { manager } = createManager()
+      const fits = (g, extent, budget = Infinity) =>
+        manager._viewPathsFit(g, extent, budget)
+      expect(fits(group(10, 50_000), everything)).toBe(true)
+      expect(fits(group(10, 50_001), everything)).toBe(false)
+      /** Only the tiles in view count */
+      expect(fits(group(10, 100_000), [0.5, 0, 3.5, 1])).toBe(true)
+      expect(fits(group(65, 5), everything)).toBe(false)
+    })
+
+    it('stay within the budget of a software renderer', () => {
+      const { manager } = createManager()
+      const g = group(10, 30_000)
+      expect(manager._viewPathsFit(g, everything, Infinity)).toBe(true)
+      expect(manager._viewPathsFit(g, everything, 200_000)).toBe(false)
+    })
+
+    it('are not drawn without a view or spatial tiles', () => {
+      const { manager } = createManager()
+      expect(manager._viewPathsFit(group(1, 5), undefined, Infinity)).toBe(
+        false,
+      )
+      expect(manager._viewPathsFit({ spatial: null }, everything, 1)).toBe(
+        false,
+      )
+    })
+  })
 })

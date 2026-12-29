@@ -37,6 +37,8 @@ import {
   BULK_FILL_BATCH_SIZE,
   BULK_FILL_INSTANT_MAX,
   BULK_LOD_DEFAULT_LEVELS_FROM_FINEST,
+  BULK_LOD_MAX_VIEW_TILES,
+  BULK_LOD_MAX_VIEW_VERTICES,
   BULK_LOD_MIN_ANNOTATIONS,
   BULK_LOD_MIN_VERTICES,
   BULK_PATH_STROKE_PX,
@@ -1573,24 +1575,26 @@ export class BulkAnnotationManager {
     /**
      * Show full paths (instead of just centroids) when:
      * - LOD is not in use, OR
-     * - Currently at high resolution zoom
+     * - Currently at high resolution zoom, OR
+     * - Few enough annotations are in view to draw their paths
      */
     const budget = getDrawBudget(this._isSoftware === true)
-    let highRes = !useLod || this._isHighResolution()
-    /**
-     * Over the budget (software rendering only), a LOD group stays on its
-     * centroids rather than drawing the paths of its visible tiles
-     */
+    const viewExtent = this._getMap()?.getView()?.calculateExtent?.()
+    let highRes =
+      !useLod ||
+      this._isHighResolution() ||
+      this._viewPathsFit(g, viewExtent, budget.maxPathVertices)
     /**
      * Over the path budget, draw the paths of the annotations in view (with
      * a margin) when those fit; otherwise stay on the centroids.
      */
     let viewSubset = null
     if (useLod && highRes && Number.isFinite(budget.maxPathVertices)) {
-      const extent = this._getMap()?.getView()?.calculateExtent?.()
-      if (this._visibleTileVertexCount(g, extent) > budget.maxPathVertices) {
-        if (extent != null && g.spatial != null) {
-          const padded = padExtent(extent, BULK_SOFTWARE_VIEW_PADDING)
+      if (
+        this._visibleTileVertexCount(g, viewExtent) > budget.maxPathVertices
+      ) {
+        if (viewExtent != null && g.spatial != null) {
+          const padded = padExtent(viewExtent, BULK_SOFTWARE_VIEW_PADDING)
           viewSubset = annotationsInExtent({
             centroids,
             startIndices,
@@ -1737,8 +1741,6 @@ export class BulkAnnotationManager {
         createLineStripLayer,
         modelMatrix,
         filter,
-        isFilled,
-        useLod,
       )
       if (tiled.layers.length > 0) {
         layers.push(...tiled.layers)
@@ -2118,8 +2120,6 @@ export class BulkAnnotationManager {
     createLineStripLayer,
     modelMatrix,
     filter,
-    isFilled = false,
-    useLod = true,
   ) {
     const uid = g.annotationGroup.uid
     getProfiler().start('layersForVisibleTiles', uid)
@@ -2177,16 +2177,10 @@ export class BulkAnnotationManager {
         tilesCached++
       }
       /**
-       * Use styled (full-detail) PathLayer when:
-       * - Tile is not too dense (< 50k annotations), AND
-       * - The group is too small for LOD (always full detail, as the
-       *   OpenLayers layers drew it), at high resolution, OR fill is enabled
-       *   (user expects consistent appearance at all zoom levels when fill
-       *   is on)
+       * Full-detail PathLayer unless the tile is too dense. Every tile drawn
+       * here is at the path tier, so its outlines look the same at any zoom.
        */
-      const useStyled =
-        annotationIndices.length < 50_000 &&
-        (!useLod || this._isHighResolution() || isFilled)
+      const useStyled = annotationIndices.length < 50_000
       /**
        * Fill only considered for tiles rendered at the styled (full-detail)
        * tier — matches the non-tiled fallback and keeps the coarse LOD tier
@@ -2226,6 +2220,26 @@ export class BulkAnnotationManager {
       fillTileCount: fillTiles.length,
     })
     return { layers: out, fillTiles }
+  }
+
+  /**
+   * Whether the paths of the annotations in view are few enough to draw at
+   * any zoom (see BULK_LOD_MAX_VIEW_VERTICES).
+   *
+   * @param {GroupRecord} g
+   * @param {number[]} [extent]
+   * @param {number} maxPathVertices - Draw budget of the renderer
+   * @returns {boolean}
+   */
+  _viewPathsFit(g, extent, maxPathVertices) {
+    if (g.spatial == null || extent == null) {
+      return false
+    }
+    return (
+      this._visibleTileKeys(g, extent).length <= BULK_LOD_MAX_VIEW_TILES &&
+      this._visibleTileVertexCount(g, extent) <=
+        Math.min(BULK_LOD_MAX_VIEW_VERTICES, maxPathVertices)
+    )
   }
 
   /**

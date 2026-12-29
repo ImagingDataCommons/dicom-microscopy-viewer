@@ -10,6 +10,7 @@ import {
   annotations3D,
   GROUPS,
   manyAnnotations,
+  scatteredAnnotations,
   serveSynthetic,
   toSlide,
 } from './synthetic.mjs'
@@ -272,27 +273,57 @@ test.describe('large groups', () => {
           .filter((layer) => layer.id.startsWith('bulk-')).length,
     )
 
-  test('draws centroids far out and outlines close up', async ({ page }) => {
-    await open(page, manyAnnotations)
-    const close = await measure(page)
-    const layerIds = () =>
-      page.evaluate(() =>
-        window.e2e.viewer
-          ._getDeckOverlay()
-          .deck.layerManager.getLayers()
-          .map((layer) => layer.id),
-      )
-    expect((await layerIds()).some((id) => id.endsWith('-centers'))).toBe(false)
-
-    await page.evaluate(
-      (view) => window.e2e.setView({ ...view, zoom: 8 }),
-      ANNOTATIONS_VIEW,
+  const layerIds = (page) =>
+    page.evaluate(() =>
+      window.e2e.viewer
+        ._getDeckOverlay()
+        .deck.layerManager.getLayers()
+        .map((layer) => layer.id),
     )
-    expect((await measure(page)).drawn).toBeGreaterThan(0)
-    expect((await layerIds()).some((id) => id.endsWith('-centers'))).toBe(true)
+  const drawsCentroids = async (page) =>
+    (await layerIds(page)).some((id) => id.endsWith('-centers'))
+  const setZoom = (page, zoom) =>
+    page.evaluate((view) => window.e2e.setView(view), {
+      ...ANNOTATIONS_VIEW,
+      zoom,
+    })
 
-    await page.evaluate((view) => window.e2e.setView(view), ANNOTATIONS_VIEW)
+  test('draws centroids far out and outlines close up', async ({ page }) => {
+    await open(page, scatteredAnnotations)
+    const close = await measure(page)
+    expect(close.drawn).toBeGreaterThan(0)
+    expect(await drawsCentroids(page)).toBe(false)
+
+    await setZoom(page, 1)
+    expect((await measure(page)).drawn).toBeGreaterThan(0)
+    expect(await drawsCentroids(page)).toBe(true)
+
+    await setZoom(page, ANNOTATIONS_VIEW.zoom)
     expect((await measure(page)).drawn).toBeCloseTo(close.drawn, 3)
+    expect(await errors(page)).toEqual([])
+  })
+
+  test('keeps outlines and fill further out while they fit', async ({
+    page,
+  }) => {
+    await open(page, manyAnnotations)
+    await act(page, 'setAnnotationGroupStyle', {
+      color: [0, 0, 255],
+      filled: true,
+      fillOpacity: 1,
+    })
+    for (const zoom of [32, 16, 8]) {
+      await setZoom(page, zoom)
+      await expect
+        .poll(
+          async () =>
+            (await layerIds(page)).some((id) => id.includes('-fill-')),
+          { message: `fill at zoom ${zoom}`, timeout: 60_000 },
+        )
+        .toBe(true)
+      expect(await drawsCentroids(page)).toBe(false)
+      expect((await measure(page)).drawn).toBeGreaterThan(0)
+    }
     expect(await errors(page)).toEqual([])
   })
 
