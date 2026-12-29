@@ -475,7 +475,11 @@ async function _fetchMeasurementIndices({
     return valuesMetadataItem.AnnotationIndexList
   } else {
     if (bulkdataItem == null) {
-      throw new Error(`Could not find bulkdata of annotation group "${uid}".`)
+      /**
+       * The list is optional: without it there is one value per annotation.
+       * A group whose values are all in the metadata has no bulkdata.
+       */
+      return null
     } else if (bulkdataItem.MeasurementsSequence == null) {
       logger.warn(
         `Could not find item #${index + 1} of "MeasurementSequence" ` +

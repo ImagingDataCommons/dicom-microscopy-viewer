@@ -760,6 +760,76 @@ function _createFrameLoadError({
 }
 
 /**
+ * The stored values of a tile as floats, for a renderer that maps them
+ * through a window and palette itself (parametric maps). Empty tiles keep
+ * their fill value, which OpenLayers draws through the palette as well.
+ *
+ * @param {Object} tile - Retrieved tile
+ * @param {HTMLElement} targetElement - Receives the loading events
+ * @param {Object} [frameInfo] - Set when a frame was requested
+ * @returns {{values: Float32Array, width: number, height: number}}
+ * @private
+ */
+function _rawValueTile(tile, targetElement, frameInfo) {
+  const { pixelArray } = tile
+  if (!tile.isEmpty && frameInfo !== undefined) {
+    publish(targetElement, EVENT.FRAME_LOADING_ENDED, frameInfo)
+  }
+  const values =
+    pixelArray instanceof Float32Array
+      ? pixelArray
+      : Float32Array.from(pixelArray)
+  return { values, width: tile.columns, height: tile.rows }
+}
+
+/**
+ * The raw labels of a LABELMAP tile, for a renderer that colors all segments
+ * of the instance at once through a lookup table.
+ *
+ * @param {Object} tile - Retrieved tile
+ * @param {HTMLElement} targetElement - Receives the loading events
+ * @param {Object} [frameInfo] - Set when a frame was requested
+ * @returns {{labels: (Uint8Array|Uint16Array), width: number, height: number, uniform?: boolean}|{isEmpty: true}}
+ *   `uniform` marks a tile of only label 0, given as a single pixel
+ * @private
+ */
+function _rawLabelTile(tile, targetElement, frameInfo) {
+  if (tile.isEmpty) {
+    return { isEmpty: true }
+  }
+  const { pixelArray } = tile
+  if (frameInfo !== undefined) {
+    publish(targetElement, EVENT.FRAME_LOADING_ENDED, frameInfo)
+  }
+  let hasLabel = false
+  for (let i = 0; i < pixelArray.length; i++) {
+    if (pixelArray[i] !== 0) {
+      hasLabel = true
+      break
+    }
+  }
+  if (!hasLabel) {
+    /**
+     * Only background: one pixel stands for the tile, drawn only while a
+     * host shows the segment of label 0 (master's layers filled it then)
+     */
+    return {
+      labels: tile.bitsAllocated > 8 ? new Uint16Array(1) : new Uint8Array(1),
+      width: 1,
+      height: 1,
+      uniform: true,
+    }
+  }
+  const labels =
+    pixelArray instanceof Uint8Array || pixelArray instanceof Uint16Array
+      ? pixelArray
+      : tile.bitsAllocated > 8
+        ? Uint16Array.from(pixelArray)
+        : Uint8Array.from(pixelArray)
+  return { labels, width: tile.columns, height: tile.rows }
+}
+
+/**
  * Thrown by a LABELMAP segment's tile loader when the segment has no pixels
  * in that tile, so nothing is masked, uploaded to the GPU or drawn. The
  * viewer turns such a tile into an empty one instead of reporting an error.
@@ -906,6 +976,8 @@ function _createTileLoadFunction({
   iccOutputType,
   targetElement,
   labelmapSegmentNumber,
+  rawLabels = false,
+  rawValues = false,
   labelmapTileCache,
 }) {
   /** OpenLayers calls the loader as (z, column, row). */
@@ -942,6 +1014,12 @@ function _createTileLoadFunction({
           : { tile: retrieve(), isOwner: true }
       const tile = await shared.tile
       const reportsProgress = shared.isOwner
+      if (rawLabels) {
+        return _rawLabelTile(tile, targetElement, frameInfo)
+      }
+      if (rawValues) {
+        return _rawValueTile(tile, targetElement, frameInfo)
+      }
       if (tile.isEmpty) {
         return tile.pixelArray
       }
@@ -2219,6 +2297,7 @@ export {
   _paletteBandToRgba,
   _paletteIndex,
   _perFrameRasterMaxResolution,
+  _rawLabelTile,
   _retrieveTile,
   _retrieveWithSignal,
   _showCanvasInImage,

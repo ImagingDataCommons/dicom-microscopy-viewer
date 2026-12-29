@@ -119,7 +119,9 @@ const testCases = [
           }),
           style: {
             color: [255, 234, 0],
-            opacity: 1
+            opacity: 1,
+            filled: false,
+            fillOpacity: 0.35
           }
         }
       },
@@ -974,6 +976,19 @@ describe.each(testCases)('test viewer API for annotation groups of "$name"', ({
     }
   })
 
+  it('should fill annotation groups for the documented fill option', () => {
+    if (inputs.annotations.length === 0) return
+    inputs.annotations.forEach(metadata => {
+      viewer.addAnnotationGroups(metadata)
+    })
+    const uid = Object.keys(expectations.annotationGroups)[0]
+    viewer.setAnnotationGroupStyle(uid, { fill: true, fillOpacity: 0.5 })
+    expect(viewer.getAnnotationGroupStyle(uid).filled).toBe(true)
+    expect(viewer.getAnnotationGroupStyle(uid).fillOpacity).toBe(0.5)
+    viewer.setAnnotationGroupStyle(uid, { fill: false })
+    expect(viewer.getAnnotationGroupStyle(uid).filled).toBe(false)
+  })
+
   it('should stop coloring by a measurement for measurement: null', () => {
     if (inputs.annotations.length === 0) return
     inputs.annotations.forEach(metadata => {
@@ -1083,22 +1098,34 @@ describe.each(testCases)('test viewer API for segments of "$name"', ({
      * says. Layers created at opacity 1 drew LABELMAP and FRACTIONAL
      * segments opaque until an application set the opacity explicitly.
      */
-    const map = viewer.getMap()
-    const before = new Set(map.getLayers().getArray())
     inputs.segmentations.forEach(metadata => {
       viewer.addSegments(metadata)
     })
-    const added = map.getLayers().getArray().filter(layer => !before.has(layer))
     const segmentUIDs = Object.keys(expectations.segments)
-    expect(added.length).toEqual(segmentUIDs.length)
     segmentUIDs.forEach(uid => {
       viewer.showSegment(uid)
     })
+    /**
+     * The layer each segment is drawn with: its OpenLayers layer, or the
+     * stand-in for it when the segment is drawn with deck.gl
+     */
+    const segmentsSymbol = Object.getOwnPropertySymbols(viewer).find(
+      symbol => symbol.toString() === 'Symbol(segments)'
+    )
+    const drawnOpacities = segmentUIDs.map(uid =>
+      viewer[segmentsSymbol][uid].layer.getOpacity()
+    )
     const styleOpacities = segmentUIDs.map(uid => viewer.getSegmentStyle(uid).opacity)
-    expect(added.map(layer => layer.getOpacity())).toEqual(styleOpacities)
+    expect(drawnOpacities).toEqual(styleOpacities)
   })
 
   it('should limit a tiled segment layer to where the segment has frames', () => {
+    /** The OpenLayers path, which deck.gl replaces by default */
+    viewer = new dmv.viewer.VolumeImageViewer({
+      client: {},
+      metadata: inputs.images,
+      segmentationRenderer: 'openlayers'
+    })
     const map = viewer.getMap()
     const before = new Set(map.getLayers().getArray())
     inputs.segmentations.forEach(metadata => {
@@ -1133,6 +1160,12 @@ describe.each(testCases)('test viewer API for segments of "$name"', ({
   })
 
   it('should make a LABELMAP tile without the segment empty, not an error', () => {
+    /** The OpenLayers path, which deck.gl replaces by default */
+    viewer = new dmv.viewer.VolumeImageViewer({
+      client: {},
+      metadata: inputs.images,
+      segmentationRenderer: 'openlayers'
+    })
     const { EmptyLabelmapTileError } = require('./pyramid.js')
     inputs.segmentations.forEach(metadata => {
       viewer.addSegments(metadata)

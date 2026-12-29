@@ -1,5 +1,5 @@
 import dcmjs from 'dcmjs'
-import { _fetchGraphicData } from './annotation'
+import { _fetchGraphicData, _fetchMeasurements } from './annotation'
 
 const { DicomDict } = dcmjs.data
 
@@ -51,5 +51,28 @@ describe('_fetchGraphicData from the Part 10 instance', () => {
     await expect(fetchFromP10([], 0)).rejects.toThrow(
       'Could not find bulkdata of annotation group "1.2.3".',
     )
+  })
+})
+
+describe('_fetchMeasurements', () => {
+  it('reads values of a group without bulkdata from its metadata', async () => {
+    const values = new Float32Array([10, 20])
+    const name = { CodeValue: '42798000' }
+    const unit = { CodeValue: 'um2' }
+    const measurements = await _fetchMeasurements({
+      metadataItem: {
+        AnnotationGroupUID: '1.2.3',
+        MeasurementsSequence: [
+          {
+            ConceptNameCodeSequence: [name],
+            MeasurementUnitsCodeSequence: [unit],
+            MeasurementValuesSequence: [{ FloatingPointValues: values }],
+          },
+        ],
+      },
+      bulkdataItem: undefined,
+      client: {},
+    })
+    expect(measurements).toEqual([{ name, unit, values, indices: null }])
   })
 })
